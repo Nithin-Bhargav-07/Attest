@@ -78,11 +78,22 @@ export interface GateStatus {
 }
 
 export async function gateStatus(branch = "main"): Promise<GateStatus> {
-  const body = await get<{ projectStatus: GateStatus }>("/api/qualitygates/project_status", {
+  // SonarQube Cloud returns the long field names (metricKey/actualValue/errorThreshold);
+  // older docs show the short ones. Normalise so reports do not print "undefined".
+  const body = await get<{ projectStatus?: any }>("/api/qualitygates/project_status", {
     projectKey: projectKey(),
     branch,
   });
-  return body.projectStatus;
+  const raw = body.projectStatus ?? {};
+  return {
+    status: raw.status ?? "NONE",
+    conditions: (raw.conditions ?? []).map((c: any) => ({
+      metric: String(c.metricKey ?? c.metric ?? ""),
+      status: String(c.status ?? ""),
+      actual: c.actualValue ?? c.actual,
+      error: c.errorThreshold ?? c.error,
+    })),
+  };
 }
 
 export async function ruleExists(ruleKey: string): Promise<{ exists: boolean; name?: string; type?: string }> {

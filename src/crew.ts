@@ -8,12 +8,13 @@ import {
   ToolRegistry,
   type AgentSpec,
 } from "@future-agi/omega-core";
-import { readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT, RUNS_DIR, ensureDirs, log, nightId, readJson, writeJson } from "./lib/paths.js";
 import { loadState, saveState, nextIssue, mergeQueue, collectIssues, stateFileExists, type QueueItem } from "./lib/queue.js";
 import { crewTools, issueInputPath } from "./tools.js";
-import { readArtifact, admit, safeKey, type Receipt } from "./lib/steps.js";
+import { admit, issueDir, readArtifact, safeKey, type Receipt } from "./lib/steps.js";
 import { run } from "./lib/exec.js";
 import { gateStatus } from "./lib/sonar.js";
 
@@ -77,24 +78,106 @@ function describeRunFailure(rec: { status: string; error?: string; id: string })
   return `run ${rec.id} ended ${rec.status}${rec.error ? `: ${String(rec.error).slice(0, 200)}` : ""}`;
 }
 
-/** Re-apply the one deterministic step that needs no model: admitting an already verified issue. */
+const IN_FLIGHT = new Set(["claimed", "reproduced", "frozen", "fixed"]);
+
+/**
+ * A durable run that failed or ended without reaching admit leaves its issue in an in-flight
+ * status (claimed / frozen / fixed — the model may already have called some tools). Count the
+ * attempt, keep the item retryable while attempts remain, and refuse it when the cap is reached.
+ */
+function noteRunStopped(night: string, key: string, rec: { status: string; error?: string; id: string }): void {
+  const st = loadState(night);
+  const q = st.queue.find((x) => x.key === key);
+  if (!q || !IN_FLIGHT.has(q.status) || q.note) return;
+  q.note = rec.status === "failed" ? describeRunFailure(rec) : "run ended before the procedure finished";
+  if (q.attempts >= MAX_ATTEMPTS) {
+    q.status = "refused";
+    log(night, { step: "refused", issue: q.key, reason: q.note });
+  }
+  saveState(st);
+}
+
+/** Map a recovered run record back to its queue item via its durable session id. */
+function keyForRun(night: string, rec: { sessionId?: string }): string | undefined {
+  const st = loadState(night);
+  const prefix = `attest-${night}-`;
+  const sid = typeof rec.sessionId === "string" ? rec.sessionId : "";
+  if (sid.startsWith(prefix)) {
+    const slug = sid.slice(prefix.length).replace(/-\d+$/, "");
+    const found = st.queue.find((q) => safeKey(q.key) === slug);
+    if (found) return found.key;
+  }
+  const inflight = st.queue.filter((q) => IN_FLIGHT.has(q.status));
+  return inflight.length === 1 ? inflight[0]!.key : undefined;
+}
+
+/**
+ * Put back the exam and the saved fix for an item that reached `verified` before its admit step
+ * was interrupted. Runs on a tree reset to main; admits only what the receipt already verified.
+ */
+async function reconstructVerified(item: QueueItem, receipt: Receipt, night: string): Promise<void> {
+  const dir = issueDir(item.key);
+  const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+  const savedTest = join(dir, "frozen.test.ts");
+  if (!existsSync(savedTest)) throw new Error("no saved frozen test to restore");
+  const bytes = readFileSync(savedTest);
+  if (hash(bytes.toString("utf8")) !== receipt.test.sha256) {
+    throw new Error("saved frozen test does not match the receipt hash");
+  }
+  mkdirSync(join(ROOT, "tests/regression"), { recursive: true });
+  writeFileSync(join(ROOT, receipt.test.path), bytes);
+
+  const diffs = readdirSync(dir)
+    .map((name) => ({ name, m: /^fix-(\d+)\.diff$/.exec(name) }))
+    .filter((x) => x.m)
+    .sort((a, b) => Number(a.m![1]) - Number(b.m![1]));
+  const last = diffs
+    .reverse()
+    .find((d) => readFileSync(join(dir, d.name), "utf8").trim().length > 0);
+  if (!last) throw new Error("no saved fix diff to re-apply");
+  const patch = join(dir, "reapply.patch");
+  writeFileSync(patch, readFileSync(join(dir, last.name)));
+  const ap = await run("git", ["apply", "--whitespace=nowarn", patch], { cwd: ROOT });
+  if (ap.code !== 0) throw new Error(`saved fix diff did not apply: ${(ap.stderr || ap.stdout).slice(0, 200)}`);
+  log(night, { step: "reconstruct", issue: item.key, test: receipt.test.path, diff: last.name });
+}
+
+/** Re-apply the deterministic steps that need no model: admitting an already verified issue. */
 async function admitVerified(night: string): Promise<boolean> {
-  const state = loadState(night);
-  const ready = state.queue.filter((q) => q.status === "verified" && !readArtifact(q.key, "pr.json", null));
-  if (ready.length === 0) return false;
+  let did = false;
+  const st = loadState(night);
+  for (const item of st.queue) {
+    if (item.status !== "verified") continue;
+    const existing = readArtifact<{ number: number; url: string } | null>(item.key, "pr.json", null);
+    if (existing) {
+      item.status = "admitted";
+      item.note = undefined;
+      saveState(st);
+      log(night, { step: "admit_recovered", issue: item.key, pr: existing.number });
+      did = true;
+    }
+  }
+  const ready = loadState(night).queue.filter(
+    (q) => q.status === "verified" && !readArtifact<unknown>(q.key, "pr.json", null),
+  );
+  if (ready.length === 0) return did;
   for (const item of ready) {
     const receipt = readArtifact<Receipt | null>(item.key, "receipt.json", null);
-    if (!receipt) continue;
-    await resetTreeToMain(night);
-    // The working tree was reset, so the change must be reconstructed from the branch if it was
-    // committed, or from the saved diff. A verified item whose diff never got committed is escalated.
+    if (!receipt) {
+      markItem(night, item.key, { status: "refused", note: "verified item has no receipt on disk" });
+      log(night, { step: "refused", issue: item.key, reason: "verified item has no receipt on disk" });
+      continue;
+    }
     try {
+      await resetTreeToMain(night);
+      await reconstructVerified(item, receipt, night);
       const pr = await admit(item, receipt, night);
       markItem(night, item.key, { status: "admitted", note: undefined });
       log(night, { step: "admit_recovered", issue: item.key, pr: pr.number });
     } catch (err) {
-      markItem(night, item.key, { status: "refused", note: `admit failed: ${String(err).slice(0, 200)}` });
-      log(night, { step: "refused", issue: item.key, reason: String(err).slice(0, 300) });
+      const reason = `admit failed: ${String(err).slice(0, 200)}`;
+      markItem(night, item.key, { status: "refused", note: reason });
+      log(night, { step: "refused", issue: item.key, reason });
     }
   }
   return true;
@@ -170,19 +253,9 @@ async function main(): Promise<void> {
         log(night, { step: "recover", runs: leftovers.map((r) => ({ id: r.id, status: r.status })), dispatched: res.dispatched });
         for (const rec of res.runs) {
           log(night, { step: "run_end", run: rec.id, status: rec.status, error: rec.error ?? null });
-          if (rec.status === "failed") {
-            // The run died without its tools reaching a terminal state. Count the attempt.
-            const st = loadState(night);
-            for (const q of st.queue) {
-              if (q.status === "claimed" && q.note === undefined) {
-                q.note = describeRunFailure(rec);
-                if (q.attempts >= MAX_ATTEMPTS) {
-                  q.status = "refused";
-                  log(night, { step: "refused", issue: q.key, reason: q.note });
-                }
-                saveState(st);
-              }
-            }
+          if (rec.status !== "succeeded") {
+            const key = keyForRun(night, rec as { sessionId?: string });
+            if (key) noteRunStopped(night, key, rec);
           }
         }
         await resetTreeToMain(night);
@@ -253,17 +326,11 @@ async function main(): Promise<void> {
         log(night, { step: "run_end", run: rec.id, issue: q.key, status: rec.status, error: rec.error ?? null });
       }
 
-      // If the model run ended without the tools reaching a terminal state, record the failure.
-      const after = loadState(night);
-      const q2 = after.queue.find((x) => x.key === q.key);
-      if (q2 && q2.status === "claimed") {
-        const failed = res.runs.find((r) => r.status === "failed");
-        q2.note = failed ? describeRunFailure(failed) : "run ended before the procedure finished";
-        if (q2.attempts >= MAX_ATTEMPTS) {
-          q2.status = "refused";
-          log(night, { step: "refused", issue: q2.key, reason: q2.note });
-        }
-        saveState(after);
+      // If the run ended without reaching admit (failed tool step, model stopped early), count the attempt.
+      for (const rec of res.runs) noteRunStopped(night, q.key, rec);
+      const still = loadState(night).queue.find((x) => x.key === q.key);
+      if (still && IN_FLIGHT.has(still.status) && !still.note) {
+        noteRunStopped(night, q.key, { id: "none", status: "incomplete" });
       }
       await resetTreeToMain(night);
     }
@@ -287,7 +354,9 @@ export async function writeReport(night: string, startedAt: Date, shiftHours: nu
   }
   const admitted = state.queue.filter((q) => q.status === "admitted");
   const refused = state.queue.filter((q) => q.status === "refused");
-  const waiting = state.queue.filter((q) => q.status === "queued" || q.status === "claimed" || q.status === "verified");
+  const waiting = state.queue.filter((q) =>
+    ["queued", "claimed", "reproduced", "frozen", "fixed", "verified"].includes(q.status),
+  );
   const elapsedH = ((Date.now() - startedAt.getTime()) / 3_600_000).toFixed(2);
   const lines: string[] = [];
   lines.push(`# Night report — ${night}`);

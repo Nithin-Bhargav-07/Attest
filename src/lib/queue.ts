@@ -90,8 +90,12 @@ export async function collectIssues(): Promise<QueueItem[]> {
   }));
 }
 
+const RETRYABLE_IN_FLIGHT = new Set(["claimed", "reproduced", "frozen", "fixed"]);
+
 export function nextIssue(state: NightState): QueueItem | undefined {
-  const open = state.queue.filter((q) => q.status === "queued" || (q.status === "claimed" && q.attempts < 2));
+  const open = state.queue.filter(
+    (q) => q.status === "queued" || (RETRYABLE_IN_FLIGHT.has(q.status) && q.attempts < 2),
+  );
   // Crash-class defects first (the lane with a falsifiable failing test), then refactors.
   return open.find((q) => q.lane === "bug") ?? open[0];
 }
