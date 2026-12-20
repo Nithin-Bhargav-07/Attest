@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The night shift. Supervised loop around Omega durable runs; safe to kill and start again.
+# The overnight crew. Supervised loop around Omega durable runs; safe to kill and start again.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [ -d /opt/homebrew/opt/node@22/bin ]; then

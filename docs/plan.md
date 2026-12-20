@@ -1,4 +1,4 @@
-# Night Shift — execution plan (compressed schedule)
+# Attest — execution plan (compressed schedule)
 
 Product design lives in `idea.md`. Tool facts live in `TOOLS.md`. Architecture lives in
 `architecture.md`. This file is only *when* and *what order*.
