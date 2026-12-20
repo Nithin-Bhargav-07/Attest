@@ -98,24 +98,31 @@ Done:
 - [x] Guard implemented and tested (10/10 cases)
 - [x] Sample invoicing app + 20 unit tests, 98.8% line coverage, lcov produced
 - [x] Crew: supervisor, Omega durable runs, 5 tools, Tirion headless wrapper, 2 lanes, receipts
-- [x] CI workflow + `sonar-project.properties` (placeholders for org/key)
+- [x] CI workflow + `sonar-project.properties` (org `nithin-bhargav-07`, project `Nithin-Bhargav-07_Attest`)
 - [x] Credential-free plumbing harness: clean / kill (crash recovery) / cheat (refusal) all pass
 - [x] README + docs rewritten to match what is shipped
+- [x] Credentials: `tirion auth set google`, `.env` (Gemini key, Sonar token/org/key, GitHub PAT);
+      public GitHub repo `Nithin-Bhargav-07/Attest`; SonarQube Cloud project imported; Automatic
+      Analysis off; `SONAR_TOKEN` Actions secret set; `npm run doctor` all ok
+- [x] First real scan on `main`: 94.3% coverage, 0% duplication, 1 real issue
+      (`typescript:S8786`, super-linear regex, `app/src/invoice.ts:152`); default "Sonar way" gate
+      fails on `main` until that issue is fixed (it includes new-maintainability-rating A)
+- [x] Real model run with Gemini 3.5 Flash-Lite through the crew on that issue (rehearsal night):
+      test written by Tirion, frozen, fixed, verified 7/7, PR opened; PR CI green including Sonar
+      gate (new coverage 100%). Rehearsal PR is closed and reset so the real night redoes it
+- [ ] Real `kill -9` rehearsal on the supervisor with Gemini (then reset PR/branch)
+- [ ] Real 8-hour night → PR admitted → morning merge → `main` gate green
 
-Open (blocked on credentials):
-
-- [ ] `tirion auth set google` and `GEMINI_API_KEY`
-- [ ] Public GitHub repo + PAT with `repo` scope (`GITHUB_REPO`, `GITHUB_TOKEN`), `origin` remote
-- [ ] SonarQube Cloud project (org key, project key, token); disable Automatic Analysis so CI's scan
-      is the one that runs; fill `sonar.organization` / `sonar.projectKey` and the repo secret
-      `SONAR_TOKEN`
-- [ ] `npm run doctor` green; CI green; first real PR; real night
+Sign-off (Dec 20): `tirion config` roles point at `attest-gemini` (`gemini-3.5-flash-lite`);
+`gemini-2.5-flash` returns 404 "no longer available to new users" on this key, so the model name is
+part of the run instructions, not a default to assume. Nothing secret is stored in `.git/config`:
+the local credential helper only echoes `$GITHUB_TOKEN` from the process environment at push time.
 
 ## 8. Kill switches
 
 | Risk | Trigger | Response |
 |---|---|---|
-| Gemini quota/rate limit | first real issues | switch `MODEL_NAME` (e.g. `gemini-2.5-flash-lite`), reduce collection; report still spans the shift |
+| Gemini quota/rate limit | first real issues | switch `MODEL_NAME` (e.g. `gemini-flash-latest`; `gemini-3.5-flash-lite` was the build default), reduce collection; report still spans the shift |
 | Prompt contract drift (Tirion text output) | first real issue | tighten prompt; the harness catches plumbing only, not model behaviour |
 | Gemini returns tool calls in an order the crew rejects | first real issue | tools already tolerate out-of-order calls where safe; otherwise add explicit next-step hints |
 | Sonar gate fails on `main` after first scan | first CI run | fix the code/coverage (real fix), never edit the gate |

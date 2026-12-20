@@ -108,14 +108,31 @@ git, `tirion` 0.3.0, `omega` 1.3.0.
 npm install
 cp .env.example .env             # fill in GEMINI_API_KEY, SONAR_*, GITHUB_*, OMEGA_STORE_KEY optional
 tirion auth set google           # Tirion's own credential store, separate from .env
+# Tirion also needs a tool-capable model for its roles. This build used Gemini 3.5 Flash-Lite:
+#   [model_profiles.attest-gemini]
+#   provider_profile = "google"
+#   base_model = "gemini-3.5-flash-lite"      # or another from `tirion providers models google`
+#   [roles]
+#   build = "attest-gemini"                   # in ~/.tirion/config/user-settings.toml
+#   plan = "attest-gemini"
+#   utility = "attest-gemini"
 npm run doctor                   # Node, tools, credentials, all 7 rule keys via /api/rules/show, Sonar API
 npm test                         # unit tests
 npm run test:coverage            # + coverage/lcov.info for Sonar
 ATTEST_SHIFT_HOURS=8 npm run night   # starts caffeinate + the supervisor, appends runs/<IST-date>.log
 ```
 
+The SonarQube Cloud secrets belong in the repository's Actions secrets (`SONAR_TOKEN`); locally the
+same token is in `.env`. The crew pushes branches with git using the token, and opens pull requests
+through the GitHub REST API (`GITHUB_TOKEN`, Contents + Pull requests read/write).
+
+The repo's CI (`.github/workflows/sonar.yml`) runs on every push and PR: typecheck, unit tests with
+lcov coverage, the SonarQube Cloud scan with `sonar.qualitygate.wait=true`, then `npm run check` and
+`npm run verify`. On a PR opened by the crew that is the independent second check: the scanner
+waits for the default gate to pass, and the receipt is re-verified from the pushed tree.
+
 Useful knobs: `ATTEST_SHIFT_HOURS` (8), `ATTEST_NIGHT` (defaults to the IST date),
-`ATTEST_POLL_MS` (120000), `ATTEST_COLLECT_MS` (600000), `MODEL_NAME` (`gemini-2.5-flash`),
+`ATTEST_POLL_MS` (120000), `ATTEST_COLLECT_MS` (600000), `MODEL_NAME` (`gemini-3.5-flash-lite`),
 `MODEL_BASE_URL` (Google's OpenAI-compatible endpoint).
 
 `.env` is gitignored; `.env.example` lists every variable without values. No secrets are committed.
@@ -157,7 +174,7 @@ those were cut deliberately, and the receipt does not claim them.
   main coding tool of the product).
 - **Omega 1.3.0 (`@future-agi/omega-core`)** — agent runtime: durable runs, checkpoints, tool
   registry, recovery.
-- **Google Gemini (`gemini-2.5-flash`)** — the model both Tirion and the Omega crew call, through
+- **Google Gemini (`gemini-3.5-flash-lite`)** — the model both Tirion and the Omega crew call, through
   the OpenAI-compatible endpoint.
 - **OpenCode coding assistant** — used during the hackathon as a pair-programming assistant to
   scaffold the repo, crew and tests; it is not part of the running system.

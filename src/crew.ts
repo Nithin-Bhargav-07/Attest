@@ -36,7 +36,7 @@ function loadEnv(): void {
 }
 
 function modelName(): string {
-  return process.env.MODEL_NAME ?? "gemini-2.5-flash";
+  return process.env.MODEL_NAME ?? "gemini-3.5-flash-lite";
 }
 
 function agentSpec(): AgentSpec {
