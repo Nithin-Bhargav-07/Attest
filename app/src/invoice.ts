@@ -149,7 +149,7 @@ export function renderInvoice(invoice: Invoice): string {
 
 /** Parse a "2 x Widget @ 1,299.50" quick-entry line. */
 export function parseQuickLine(text: string, currency: Currency): OrderLine {
-  const m = /^\s*(\d+)\s*[x×]\s*(.+?)\s*@\s*(.+?)\s*$/.exec(text);
+  const m = /^\s*(\d+)\s*[x×]\s*([^\s@](?:.*[^\s@])?)\s*@\s*(.+?)\s*$/.exec(text);
   if (!m) throw new Error(`cannot parse line: ${text}`);
   return {
     sku: `Q-${m[2]!.trim().slice(0, 8).toUpperCase().replace(/\s+/g, "-")}`,
