@@ -1,0 +1,21 @@
+{
+  "$comment": "Crash-class allowlist. A rule is only here if it names a defect with a reproducible failing behaviour. Every key is verified against /api/rules/show by `attest doctor` before any model call, because a wrong key does not error at runtime — it silently routes the issue to the refactor lane.",
+  "crashClass": [
+    "javascript:S2259",
+    "typescript:S1440",
+    "typescript:S6544",
+    "typescript:S3699",
+    "typescript:S4822",
+    "typescript:S1244",
+    "typescript:S2688"
+  ],
+  "notes": {
+    "javascript:S2259": "null/undefined dereference (also covers TypeScript files)",
+    "typescript:S1440": "== / != instead of === / !==",
+    "typescript:S6544": "promise created but not awaited or returned",
+    "typescript:S3699": "using the return value of a void function",
+    "typescript:S4822": "rejection swallowed inside try/catch",
+    "typescript:S1244": "float equality",
+    "typescript:S2688": "comparison with NaN"
+  }
+}

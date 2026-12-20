@@ -1,0 +1,25 @@
+{
+  "name": "attest",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A night crew that fixes SonarQube debt and ships a receipt you can check.",
+  "scripts": {
+    "night": "bash scripts/night.sh",
+    "doctor": "bash scripts/cli.sh doctor",
+    "check": "bash scripts/cli.sh check",
+    "verify": "bash scripts/cli.sh verify",
+    "typecheck": "tsc --noEmit",
+    "test": "bash scripts/test.sh",
+    "test:coverage": "bash scripts/coverage.sh"
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "1.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.21",
+    "c8": "^12.0.0",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3"
+  }
+}

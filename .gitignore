@@ -1,0 +1,22 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.local
+.DS_Store
+
+# Omega durable run stores: local state, never committed (they hold unencrypted/encrypted run data)
+.omega/
+
+# Crew working state; only .attest/receipts/ is committed (and it travels with each PR)
+.attest/*
+!.attest/receipts/
+
+# Evidence logs are written all night and force-added once at the end (keeps the diff guard clean
+# while the shift is running: the fixer never sees these as changed paths).
+runs/*.log
+runs/*.report.md
+runs/*.report.json
+
+# Scratch worktrees
+.worktrees/

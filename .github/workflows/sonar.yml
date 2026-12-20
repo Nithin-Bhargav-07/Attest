@@ -1,0 +1,45 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # SonarQube Cloud needs full history to attribute new code and line blame.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - run: npm ci
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Tests with coverage
+        run: npm run test:coverage
+
+      - name: SonarQube Cloud scan (waits for the quality gate)
+        uses: SonarSource/sonarqube-scan-action@v5
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+      # Receipts that shipped with merged PRs: seconds, no re-runs, checks the claims and frozen hashes.
+      - name: Check receipts
+        run: npm run check
+
+      # Re-run every receipt's frozen test and the full suite.
+      - name: Verify receipts
+        run: npm run verify

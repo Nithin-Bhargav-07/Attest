@@ -1,0 +1,338 @@
+import {
+  ChatCompletionsCompatibleProvider,
+  DurableRunController,
+  DurableRunWorker,
+  FileDurableRunStore,
+  OmegaRuntime,
+  ProviderRegistry,
+  ToolRegistry,
+  type AgentSpec,
+} from "@future-agi/omega-core";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { ROOT, RUNS_DIR, ensureDirs, log, nightId, readJson, writeJson } from "./lib/paths.js";
+import { loadState, saveState, nextIssue, mergeQueue, collectIssues, stateFileExists, type QueueItem } from "./lib/queue.js";
+import { crewTools, issueInputPath } from "./tools.js";
+import { readArtifact, admit, safeKey, type Receipt } from "./lib/steps.js";
+import { run } from "./lib/exec.js";
+import { gateStatus } from "./lib/sonar.js";
+
+const SLEEP_MS = Number(process.env.ATTEST_POLL_MS ?? 120_000);
+const COLLECT_INTERVAL_MS = Number(process.env.ATTEST_COLLECT_MS ?? 10 * 60 * 1000);
+const RECOVER_MS = 30_000;
+const MAX_ATTEMPTS = 2;
+const MAX_TURNS = 30;
+
+function loadEnv(): void {
+  try {
+    const text = readFileSync(join(ROOT, ".env"), "utf8");
+    for (const line of text.split("\n")) {
+      const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line);
+      if (m && !process.env[m[1]!]) process.env[m[1]!] = m[2]!.replace(/^["']|["']$/g, "");
+    }
+  } catch {
+    /* no .env: rely on the environment */
+  }
+}
+
+function modelName(): string {
+  return process.env.MODEL_NAME ?? "gemini-2.5-flash";
+}
+
+function agentSpec(): AgentSpec {
+  const spec = JSON.parse(readFileSync(join(ROOT, "omega.agent.json"), "utf8")) as AgentSpec;
+  // The registry is keyed by provider id, which is the model wire name. Keep them consistent.
+  return { ...spec, model: modelName() };
+}
+
+function buildRuntime(): OmegaRuntime {
+  const apiKey = process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY;
+  if (!apiKey) throw new Error("GEMINI_API_KEY is not set (see .env.example)");
+  const model = modelName();
+  const provider = new ChatCompletionsCompatibleProvider({
+    id: model,
+    model,
+    baseUrl: process.env.MODEL_BASE_URL ?? "https://generativelanguage.googleapis.com/v1beta/openai",
+    apiKey,
+  });
+  const providers = new ProviderRegistry().register(provider);
+  const tools = new ToolRegistry();
+  for (const t of crewTools) tools.register(t);
+  return new OmegaRuntime({ providers, tools, maxTurns: MAX_TURNS });
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Back to a clean main: the next issue must branch from the base, not from the previous fix. */
+async function resetTreeToMain(night: string): Promise<void> {
+  const head = await run("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: ROOT });
+  if (head.code !== 0) return;
+  await run("git", ["checkout", "-f", "main"], { cwd: ROOT });
+  await run("git", ["reset", "--hard", "main"], { cwd: ROOT });
+  await run("git", ["clean", "-fd", "app", "src", "tests/regression"], { cwd: ROOT });
+  void night;
+}
+
+function describeRunFailure(rec: { status: string; error?: string; id: string }): string {
+  return `run ${rec.id} ended ${rec.status}${rec.error ? `: ${String(rec.error).slice(0, 200)}` : ""}`;
+}
+
+/** Re-apply the one deterministic step that needs no model: admitting an already verified issue. */
+async function admitVerified(night: string): Promise<boolean> {
+  const state = loadState(night);
+  const ready = state.queue.filter((q) => q.status === "verified" && !readArtifact(q.key, "pr.json", null));
+  if (ready.length === 0) return false;
+  for (const item of ready) {
+    const receipt = readArtifact<Receipt | null>(item.key, "receipt.json", null);
+    if (!receipt) continue;
+    await resetTreeToMain(night);
+    // The working tree was reset, so the change must be reconstructed from the branch if it was
+    // committed, or from the saved diff. A verified item whose diff never got committed is escalated.
+    try {
+      const pr = await admit(item, receipt, night);
+      markItem(night, item.key, { status: "admitted", note: undefined });
+      log(night, { step: "admit_recovered", issue: item.key, pr: pr.number });
+    } catch (err) {
+      markItem(night, item.key, { status: "refused", note: `admit failed: ${String(err).slice(0, 200)}` });
+      log(night, { step: "refused", issue: item.key, reason: String(err).slice(0, 300) });
+    }
+  }
+  return true;
+}
+
+function markItem(night: string, key: string, patch: Partial<QueueItem>): void {
+  const state = loadState(night);
+  const item = state.queue.find((q) => q.key === key);
+  if (item) Object.assign(item, patch);
+  saveState(state);
+}
+
+async function main(): Promise<void> {
+  loadEnv();
+  ensureDirs();
+  const night = process.env.ATTEST_NIGHT ?? nightId();
+  const shiftHours = Number(process.env.ATTEST_SHIFT_HOURS ?? 8);
+
+  const resumed = stateFileExists(night);
+  const state = loadState(night);
+  state.shiftHours = shiftHours;
+  // startedAt persists in the state file: a restart resumes the same shift clock, it does not reset it.
+  const startedAt = new Date(state.startedAt);
+  saveState(state);
+
+  const runtime = buildRuntime();
+  const store = new FileDurableRunStore(join(ROOT, ".omega", `runs-${night}.json`));
+  const controller = new DurableRunController({ runtime, store });
+  const spec = agentSpec();
+
+  const elapsed = () => (Date.now() - startedAt.getTime()) / 3_600_000;
+
+  // After a hard kill, a child tirion from the dead supervisor can still be editing files. Wait for
+  // it to exit before resuming, or the resumed run would race it.
+  async function waitForOrphanTirion(): Promise<void> {
+    let waited = 0;
+    for (;;) {
+      const pg = await run("pgrep", ["-f", "tirion .*--prompt @.*\\.attest/work/"], { cwd: ROOT });
+      if (pg.code !== 0 || !pg.stdout.trim()) return;
+      if (waited === 0) log(night, { step: "orphan_wait", pids: pg.stdout.trim().split(/\s+/), note: "waiting for a surviving tirion child before resuming" });
+      if (waited >= 1_200_000) {
+        log(night, { step: "orphan_timeout", pids: pg.stdout.trim().split(/\s+/) });
+        return;
+      }
+      await sleep(2000);
+      waited += 2000;
+    }
+  }
+  log(night, {
+    step: "shift_start",
+    shiftHours,
+    startedAt: startedAt.toISOString(),
+    resumed,
+    pid: process.pid,
+    model: spec.model,
+  });
+
+  try {
+    for (;;) {
+      // 1. Drain what a previous process left behind. The worker requeues a stale running run and
+      //    the runtime resumes it from its last saved tool turn.
+      const leftovers = (await store.list()).filter((r) => r.status === "queued" || r.status === "running");
+      if (leftovers.length > 0) {
+        await waitForOrphanTirion();
+        const worker = new DurableRunWorker({ controller, recoverStaleAfterMs: RECOVER_MS, pollIntervalMs: 1000 });
+        const res = await worker.run();
+        if (res.dispatched === 0) {
+          // The run is younger than the stale threshold (no heartbeat since the kill): let it age out.
+          log(night, { step: "recover_wait", runs: leftovers.map((r) => ({ id: r.id, status: r.status })), staleAfterMs: RECOVER_MS });
+          await sleep(3000);
+          continue;
+        }
+        log(night, { step: "recover", runs: leftovers.map((r) => ({ id: r.id, status: r.status })), dispatched: res.dispatched });
+        for (const rec of res.runs) {
+          log(night, { step: "run_end", run: rec.id, status: rec.status, error: rec.error ?? null });
+          if (rec.status === "failed") {
+            // The run died without its tools reaching a terminal state. Count the attempt.
+            const st = loadState(night);
+            for (const q of st.queue) {
+              if (q.status === "claimed" && q.note === undefined) {
+                q.note = describeRunFailure(rec);
+                if (q.attempts >= MAX_ATTEMPTS) {
+                  q.status = "refused";
+                  log(night, { step: "refused", issue: q.key, reason: q.note });
+                }
+                saveState(st);
+              }
+            }
+          }
+        }
+        await resetTreeToMain(night);
+        continue;
+      }
+
+      // 2. Admit anything verified whose PR step was interrupted.
+      if (await admitVerified(night)) {
+        await resetTreeToMain(night);
+        continue;
+      }
+
+      // 3. Shift clock. A run in flight always finishes; we only stop between issues.
+      if (elapsed() >= shiftHours) break;
+
+      // 4. Next issue, or wait for Sonar to show new work.
+      let s = loadState(night);
+      let item = nextIssue(s);
+      if (!item) {
+        const dueCollect = !s.lastCollectAt || Date.now() - Date.parse(s.lastCollectAt) > COLLECT_INTERVAL_MS;
+        if (dueCollect) {
+          try {
+            const incoming = await collectIssues();
+            s = loadState(night);
+            const merged = mergeQueue(s, incoming);
+            s.lastCollectAt = new Date().toISOString();
+            saveState(s);
+            log(night, { step: "collect", added: merged.added, total: merged.total, open: incoming.length });
+            item = nextIssue(loadState(night));
+          } catch (err) {
+            log(night, { step: "collect_failed", error: String(err).slice(0, 300) });
+            s.lastCollectAt = new Date().toISOString();
+            saveState(s);
+          }
+        }
+      }
+
+      if (!item) {
+        const waiting = loadState(night).queue.filter((q) => q.status === "queued" || (q.status === "claimed" && q.attempts < MAX_ATTEMPTS)).length;
+        log(night, { step: "watch", elapsedH: Number(elapsed().toFixed(2)), queueWaiting: waiting, note: "no dispatchable work; sleeping" });
+        await sleep(Math.min(SLEEP_MS, Math.max(1000, (shiftHours - elapsed()) * 3_600_000)));
+        continue;
+      }
+
+      // 5. Dispatch one durable run for this issue.
+      await resetTreeToMain(night);
+      const fresh = loadState(night);
+      const q = fresh.queue.find((x) => x.key === item!.key)!;
+      q.attempts += 1;
+      q.status = "claimed";
+      q.note = undefined;
+      saveState(fresh);
+      writeJson(issueInputPath(q.key), { night, item: q });
+
+      log(night, { step: "dispatch", issue: q.key, rule: q.rule, lane: q.lane, attempt: q.attempts, path: q.path, line: q.line ?? null });
+      const runRec = await controller.submit(spec, {
+        input: [
+          `Process Sonar issue ${q.key} (${q.rule}) in ${q.path}${q.line ? `:${q.line}` : ""}.`,
+          `Lane: ${q.lane}. Attempt ${q.attempts} of ${MAX_ATTEMPTS}.`,
+          "Follow your procedure with issueKey " + JSON.stringify(q.key) + ".",
+        ].join(" "),
+        sessionId: `attest-${night}-${safeKey(q.key)}-${q.attempts}`,
+      });
+      log(night, { step: "submitted", run: runRec.id, issue: q.key });
+      const worker = new DurableRunWorker({ controller, recoverStaleAfterMs: RECOVER_MS, pollIntervalMs: 1000 });
+      const res = await worker.run();
+      for (const rec of res.runs) {
+        log(night, { step: "run_end", run: rec.id, issue: q.key, status: rec.status, error: rec.error ?? null });
+      }
+
+      // If the model run ended without the tools reaching a terminal state, record the failure.
+      const after = loadState(night);
+      const q2 = after.queue.find((x) => x.key === q.key);
+      if (q2 && q2.status === "claimed") {
+        const failed = res.runs.find((r) => r.status === "failed");
+        q2.note = failed ? describeRunFailure(failed) : "run ended before the procedure finished";
+        if (q2.attempts >= MAX_ATTEMPTS) {
+          q2.status = "refused";
+          log(night, { step: "refused", issue: q2.key, reason: q2.note });
+        }
+        saveState(after);
+      }
+      await resetTreeToMain(night);
+    }
+  } catch (err) {
+    log(night, { step: "supervisor_error", error: String(err).slice(0, 500) });
+    await writeReport(night, startedAt, shiftHours);
+    throw err;
+  }
+
+  const report = await writeReport(night, startedAt, shiftHours);
+  log(night, { step: "shift_end", elapsedH: Number(elapsed().toFixed(2)), report });
+}
+
+export async function writeReport(night: string, startedAt: Date, shiftHours: number): Promise<string> {
+  const state = loadState(night);
+  let gate: Awaited<ReturnType<typeof gateStatus>> | undefined;
+  try {
+    gate = await gateStatus("main");
+  } catch {
+    /* the report should never fail because Sonar is unreachable */
+  }
+  const admitted = state.queue.filter((q) => q.status === "admitted");
+  const refused = state.queue.filter((q) => q.status === "refused");
+  const waiting = state.queue.filter((q) => q.status === "queued" || q.status === "claimed" || q.status === "verified");
+  const elapsedH = ((Date.now() - startedAt.getTime()) / 3_600_000).toFixed(2);
+  const lines: string[] = [];
+  lines.push(`# Night report — ${night}`);
+  lines.push("");
+  lines.push(`Unattended ${elapsedH}h of a ${shiftHours}h shift · SonarQube gate on \`main\`: **${gate ? gate.status : "unknown"}**`);
+  if (gate?.conditions?.length) {
+    lines.push("");
+    for (const c of gate.conditions) lines.push(`- ${c.metric}: ${c.status} (actual ${c.actual ?? "—"}${c.error ? `, threshold ${c.error}` : ""})`);
+  }
+  lines.push("");
+  lines.push(`## Admitted (${admitted.length})`);
+  for (const q of admitted) {
+    const r = readArtifact<{ number: number; url: string } | null>(q.key, "pr.json", null);
+    const rec = readArtifact<Receipt | null>(q.key, "receipt.json", null);
+    lines.push(`- \`${q.rule}\` ${q.path}${q.line ? `:${q.line}` : ""} · ${q.lane} · ${r?.url ? `[#${r.number}](${r.url})` : "PR ?"} · claim: ${rec?.claim ?? "—"}`);
+  }
+  lines.push("");
+  lines.push(`## Refused (${refused.length})`);
+  for (const q of refused) lines.push(`- \`${q.rule}\` ${q.path}${q.line ? `:${q.line}` : ""} · ${q.lane} — ${q.note ?? "refused"}`);
+  lines.push("");
+  lines.push(`## Not reached (${waiting.length})`);
+  for (const q of waiting) lines.push(`- \`${q.rule}\` ${q.path}${q.line ? `:${q.line}` : ""} · ${q.lane} · ${q.status} · attempts ${q.attempts}`);
+  lines.push("");
+  lines.push(`Generated by the crew from \`.attest/state/${night}.json\` and the receipts. Raw log: \`runs/${night}.log\`.`);
+  const body = lines.join("\n") + "\n";
+  const jsonPath = join(RUNS_DIR, `${night}.report.json`);
+  const mdPath = join(RUNS_DIR, `${night}.report.md`);
+  writeJson(jsonPath, {
+    night,
+    startedAt: startedAt.toISOString(),
+    elapsedHours: Number(elapsedH),
+    shiftHours,
+    gate: gate?.status ?? "unknown",
+    queue: state.queue.length,
+    admitted: admitted.length,
+    refused: refused.length,
+    waiting: waiting.length,
+  });
+  writeFileSync(mdPath, body);
+  return mdPath;
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}
