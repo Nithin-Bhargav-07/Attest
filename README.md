@@ -53,15 +53,23 @@ The crew is a plain single-process Node program (`node --import tsx src/crew.ts`
 killed mid-issue and restarted:
 
 - Each issue is an **Omega durable run** stored in `.omega/runs-<night>.json` (AES-256-GCM
-  encrypted at rest by Omega, key in `~/.omega/store.key`). Tool results are checkpointed, so a
-  restarted run resumes **after the last completed step** — it does not redo reproduce/freeze.
-- On restart the supervisor waits for any orphaned `tirion` child from the dead process, lets the
-  Omega worker requeue the stale run, and resumes it.
+  encrypted at rest by Omega, key in `~/.omega/store.key`). Tool results are checkpointed. If the
+  kill lands between tool calls (or during a model call), the restarted run is requeued after the
+  30-second stale window and resumes **after the last completed step** — it does not redo
+  reproduce/freeze.
+- If the kill lands **inside a tool's external effect** (for example while a Tirion child is
+  mid-edit), Omega refuses to re-execute the started step and fails that run as indeterminate. On
+  restart the supervisor waits for the orphaned `tirion` child to exit, counts the attempt, and
+  retries the issue as attempt 2 (cap 2) using persisted artifacts: the frozen test is restored
+  byte-for-byte from its saved copy (`freeze_restore`) and the reproduce result comes from cache.
+  At most two model attempts, one PR.
 - The shift clock (`startedAt`) is persisted in `.attest/state/<night>.json`, so a restart
   continues the same 8-hour shift rather than starting a new one.
-- Attempts are capped at 2 per issue; after a run ends without finishing, the item is retried
-  once, then refused and reported. Deterministic cleanup admits an already-verified item whose
-  PR step was interrupted, and the working tree is reset to `main` between issues.
+- After a run ends without reaching admit, the attempt is noted; after 2 attempts the item is
+  refused and reported. Deterministic cleanup admits an already-verified item whose admit step was
+  interrupted: it restores the frozen test, re-applies the saved fix diff, re-checks the receipt
+  in code, and opens the PR through idempotent pull-request lookup. The working tree is reset to
+  `main` between issues.
 
 `tools/plumbing.ts` is a credential-free rehearsal of the whole stack in a throwaway copy of the
 repo at `/tmp/attest-plumb` (scripted model server, fake `tirion`, local bare origin, mock GitHub

@@ -28,8 +28,11 @@ Product design lives in `idea.md`. Tool facts live in `TOOLS.md`. Architecture l
 - `main` pushes and passes the default SonarQube Cloud gate, untouched; CI is green.
 - `runs/<night>.log` is append-only, machine-written, spans **≥6 continuous hours**, with no human
   reply to the crew during the shift.
-- `kill -9` on the supervisor mid-issue, restart, and the run resumes after its last completed
-  tool step (rehearsed with the scripted harness; repeated on the real night).
+- `kill -9` on the supervisor mid-issue, restart, and the shift recovers without a human: an
+  inter-step kill resumes the same Omega run after its last completed tool step; an in-tool kill
+  fails that run as indeterminate and attempt 2 reuses the cached reproduce result and restores
+  the frozen test byte-for-byte (`freeze_restore`). One PR, at most two model attempts (rehearsed
+  against real Gemini on Dec 20; repeated on the real night if a kill happens).
 - A real night produces at least one admitted PR with a receipt that passes `npm run check` (7/7)
   and `npm run verify`, and at least one refused item in the report.
 - Demo ≤3:00 recorded with real footage: crew running, `kill -9` + resume, morning report and the
@@ -71,7 +74,7 @@ report thin. If the Dec 20 night works, do not gamble on new code on Dec 21: rec
 | 0:00–0:20 | Hook: "Your agent says tests pass. That's the author grading their own homework." |
 | 0:20–0:50 | Repo + `/api` scan: SonarQube backlog on `main`, gate green. Show `omega.agent.json` and that every code-writing step is `tirion --prompt`. |
 | 0:50–1:30 | One live issue: `npm run night` (short shift) → log lines reproduce → baseline fail → freeze → fix → verify → admit. Cut to the PR and its receipt. |
-| 1:30–2:05 | Pull the plug: `kill -9` mid-issue, restart `npm run night`; log shows the stale wait, recovery, `fix` resumed without redoing reproduce/freeze, one PR only. (Or the real night's log if live timing is long — say which.) |
+| 1:30–2:05 | Pull the plug: `kill -9` mid-issue, restart `npm run night`; log shows the stale wait, recovery, and either the same Omega run resuming after its last step or (in-tool kill) attempt 2 with `freeze_restore` and no re-run of reproduce; one PR only. (Footage from the Dec 20 real-model rehearsal, or the real night's log; say which.) |
 | 2:05–2:30 | `npm run check` → 7/7; tamper with the frozen test → `check` fails; show the refused item in the morning report. |
 | 2:30–3:00 | Real night numbers: hours unattended, PRs admitted, items refused, gate green. Honest limits on screen. |
 
@@ -110,8 +113,16 @@ Done:
 - [x] Real model run with Gemini 3.5 Flash-Lite through the crew on that issue (rehearsal night):
       test written by Tirion, frozen, fixed, verified 7/7, PR opened; PR CI green including Sonar
       gate (new coverage 100%). Rehearsal PR is closed and reset so the real night redoes it
-- [ ] Real `kill -9` rehearsal on the supervisor with Gemini (then reset PR/branch)
-- [ ] Real 8-hour night → PR admitted → morning merge → `main` gate green
+- [x] Real `kill -9` rehearsal on the supervisor with Gemini 3.5 Flash-Lite (`killtest4`): SIGKILL
+      inside the fix tool's Tirion call → orphan wait → `recover_wait` ×8 → Omega failed the run as
+      indeterminate ("external effect is indeterminate") → attempt 2: cached reproduce (no new
+      reproduce/baseline/freeze), `freeze_restore`, fix, verify, admit → PR #3, one PR, CI success;
+      rehearsal PR/branch closed and reset. Two earlier rehearsals exposed and fixed real bugs:
+      (a) items were stranded in `frozen` after an in-flight kill because only `claimed` counted as
+      retryable; (b) the gate report printed undefined condition names (Sonar returns `metricKey` /
+      `actualValue` / `errorThreshold`); `admitVerified` also now really restores the frozen test and
+      re-applies the saved diff. `tools/plumbing.ts` clean/kill/cheat re-passed after the fix
+- [ ] Real 8-hour night → PR admitted → morning merge → `main` gate green; night log/report committed
 
 Sign-off (Dec 20): `tirion config` roles point at `attest-gemini` (`gemini-3.5-flash-lite`);
 `gemini-2.5-flash` returns 404 "no longer available to new users" on this key, so the model name is

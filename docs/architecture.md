@@ -92,11 +92,19 @@ receipt (or one key).
      tool turn — no repeat of reproduce/freeze/fix already completed;
   3. logs `recover_wait` while the run is still inside the stale window, `recover` when it
      dispatches;
-  4. after each run, resets the working tree to `main` and clears `app/`, `src/` (none expected),
+  4. if the dead run had an in-flight tool step (external effect indeterminate — e.g. killed while
+     a `tirion` child was editing), Omega fails that run instead of re-executing the step. The
+     supervisor logs `run_end ... failed`, counts the attempt, and retries the item as attempt 2
+     while attempts remain; cached `reproduce.json` is served without a new model call and
+     `freeze()` restores the saved frozen test byte-for-byte (`freeze_restore`);
+  5. after each run, resets the working tree to `main` and clears `app/`, `src/` (none expected),
      `tests/regression/` working files, so the next issue branches from a clean base.
-  If a run ends without reaching a terminal item state, the attempt is noted; after 2 attempts the
-  item is refused and reported. Already-`verified` items whose admit was interrupted are admitted
-  deterministically at the top of the loop (`admitVerified`).
+  If a run ends without reaching admit in any in-flight status (`claimed`, `frozen`, `fixed`), the
+  attempt is noted; after 2 attempts the item is refused and reported. Already-`verified` items
+  whose admit was interrupted are admitted deterministically at the top of the loop
+  (`admitVerified`): it restores the frozen test from the artifact, re-applies the last saved
+  `fix-*.diff`, re-checks the receipt in `admit()`, and uses idempotent PR lookup (`pr.json` /
+  `findPull`) so a crash never opens a second PR.
 - **Retries:** the frozen test is cached under `.attest/work/<key>/` (copy of the bytes + manifest).
   On attempt 2 the tree is clean, so `freeze()` restores the copy only if its hash still equals
   the cached freeze hash; the fix prompt includes the previous verifier detail.
@@ -114,7 +122,8 @@ receipt (or one key).
   `fix` calls use the supervisor's attempt number; a run that never terminates is bounded by
   `maxTurns` and then by the per-issue attempt cap.
 - **Secrets:** `.env` and `.omega/` are gitignored. The GitHub token is only sent to the GitHub
-  API; git push uses the developer's existing `origin` credentials. Tirion keeps its own
+  API and to git via a local credential helper that echoes `$GITHUB_TOKEN` from the process
+  environment at push time; nothing secret is stored in `.git/config`. Tirion keeps its own
   credential store. Receipts, logs and reports contain no secrets.
 - **Filesystem race after kill:** handled by the orphan wait before recovery; if an orphan stays
   alive past 20 minutes the supervisor logs `orphan_timeout` and proceeds.
