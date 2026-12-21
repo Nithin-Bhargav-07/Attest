@@ -418,8 +418,7 @@ through a credential helper that echoes `$GITHUB_TOKEN` from the process environ
 ## 11. Demo (2:26)
 
 **Demo video (2:26)** — hosted separately; link to be added before submission. The MP4 is not
-committed to this repository (it stays outside the repo at
-`~/Downloads/attest-demo-evidence/real-night/demo.mp4` on the build machine).
+committed to this repository.
 
 What it shows, in order: the real SonarQube backlog and untouched gate; the real
 `2026-12-21` shift log (`shift_start` → `collect` → `dispatch` → `reproduce` → `baseline` →
