@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "issue": {
+    "key": "AaKSTWoZgDY9FuzkdFj5",
+    "rule": "typescript:S8786",
+    "path": "app/src/invoice.ts",
+    "line": 152,
+    "message": "Simplify this regular expression to reduce its runtime, as it has super-linear performance due to backtracking.",
+    "lane": "refactor",
+    "source": "sonar"
+  },
+  "claim": "parseQuickLine correctly parses quick-entry order lines and throws on malformed strings",
+  "test": {
+    "path": "tests/regression/AaKSTWoZgDY9FuzkdFj5.test.ts",
+    "sha256": "86820da94de7c5ad76df8ddd2e9f3cc14ed8c34ab7613870126f2a40591cd927"
+  },
+  "baseline": {
+    "testFailed": false,
+    "detail": "characterization test passed before the refactor"
+  },
+  "after": {
+    "testPassed": true,
+    "suitePassed": true
+  },
+  "leak": {
+    "literals": 7,
+    "violations": 0
+  },
+  "patch": {
+    "files": [
+      "app/src/invoice.ts"
+    ],
+    "sha256": "976a649883b62d493ba65eb46c7b96c66dd9203b4d8140bd2750d4a0cc0e74c1"
+  },
+  "checks": {
+    "frozenTest": true,
+    "suiteNoRegression": true,
+    "noLeak": true,
+    "diffAllowed": true
+  },
+  "night": "killrehearsal",
+  "createdAt": "2026-12-21T05:08:38.642Z"
+}
