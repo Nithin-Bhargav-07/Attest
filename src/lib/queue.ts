@@ -25,6 +25,8 @@ export interface NightState {
   night: string;
   startedAt: string;
   shiftHours: number;
+  /** Commit pinned at shift start; every reset returns here, even if a tool committed on main. */
+  baseSha?: string;
   queue: QueueItem[];
   lastCollectAt?: string;
 }

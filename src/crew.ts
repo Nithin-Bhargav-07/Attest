@@ -83,14 +83,16 @@ function buildRuntime(night: string): OmegaRuntime {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Back to a clean main: the next issue must branch from the base, not from the previous fix. */
+/** Back to a clean main at the night's pinned base: the next issue must branch from it, not from the previous fix. */
 async function resetTreeToMain(night: string): Promise<void> {
   const head = await run("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: ROOT });
   if (head.code !== 0) return;
+  const base = loadState(night).baseSha;
   await run("git", ["checkout", "-f", "main"], { cwd: ROOT });
-  await run("git", ["reset", "--hard", "main"], { cwd: ROOT });
+  // Move the main ref itself back to the pinned base: a Tirion child with workspace access can
+  // commit on the current branch, and that commit must never become the next issue's base.
+  await run("git", ["reset", "--hard", base ?? "main"], { cwd: ROOT });
   await run("git", ["clean", "-fd", "app", "src", "tests/regression"], { cwd: ROOT });
-  void night;
 }
 
 function describeRunFailure(rec: { status: string; error?: string; id: string }): string {
@@ -220,6 +222,11 @@ async function main(): Promise<void> {
   state.shiftHours = shiftHours;
   // startedAt persists in the state file: a restart resumes the same shift clock, it does not reset it.
   const startedAt = new Date(state.startedAt);
+  if (!state.baseSha) {
+    // Pin the base once. Local main can move if a workspace shell commits; resets use this SHA.
+    const base = await run("git", ["rev-parse", "main"], { cwd: ROOT });
+    if (base.code === 0 && base.stdout.trim()) state.baseSha = base.stdout.trim();
+  }
   saveState(state);
 
   const runtime = buildRuntime(night);
@@ -269,6 +276,7 @@ async function main(): Promise<void> {
     step: "shift_start",
     shiftHours,
     startedAt: startedAt.toISOString(),
+    base: state.baseSha?.slice(0, 12),
     resumed,
     pid: process.pid,
     model: spec.model,

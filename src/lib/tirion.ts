@@ -30,10 +30,39 @@ export async function tirion(opts: {
   sessionPrefix: string;
   timeoutSeconds?: number;
   access?: "workspace" | "auto";
+  /** Paths cleared (after resetting to the call's base commit) before retrying a rate-limited run. */
+  cleanPathsOnRetry?: string[];
   onRetry?: (info: { attempt: number; waitMs: number }) => void;
+  onUnwind?: (info: { commit: string }) => void;
 }): Promise<TirionResult> {
   const slug = opts.sessionPrefix.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 100);
   const timeoutSeconds = opts.timeoutSeconds ?? 900;
+  const baseHead = (await run("git", ["rev-parse", "HEAD"], { cwd: opts.cwd })).stdout.trim();
+
+  /**
+   * Tirion has workspace shell access and may `git commit` its own work on the current branch.
+   * Move HEAD back to the call's base and keep the changes in the working tree, so the fix diff,
+   * guard and receipt see ordinary uncommitted edits and main never advances.
+   */
+  async function unwindTirionCommits(): Promise<void> {
+    if (!baseHead) return;
+    const now = (await run("git", ["rev-parse", "HEAD"], { cwd: opts.cwd })).stdout.trim();
+    if (!now) return;
+    if (now !== baseHead) {
+      const ancestor = await run("git", ["merge-base", "--is-ancestor", baseHead, "HEAD"], { cwd: opts.cwd });
+      if (ancestor.code === 0) {
+        opts.onUnwind?.({ commit: now });
+        await run("git", ["reset", "--mixed", baseHead], { cwd: opts.cwd });
+        return;
+      }
+      // Tirion replaced history: discard it and return to the base.
+      await run("git", ["reset", "--hard", baseHead], { cwd: opts.cwd });
+      return;
+    }
+    // Even without a commit, do not let a staged-only edit hide from `git diff`.
+    await run("git", ["reset", "--mixed", baseHead], { cwd: opts.cwd });
+  }
+
   for (let attempt = 0; ; attempt += 1) {
     // A fresh id per invocation: Tirion refuses an id that already names a session, so a retried
     // step (after a crash or a rate limit) must never collide with the failed one.
@@ -47,6 +76,7 @@ export async function tirion(opts: {
       "--prompt-permission-mode", "fail-on-ask",
     ];
     const r = await run("tirion", args, { cwd: opts.cwd, timeoutMs: timeoutSeconds * 1000 + 30_000 });
+    await unwindTirionCommits();
 
     let parsed: any;
     for (const line of r.stdout.trim().split("\n").reverse()) {
@@ -73,13 +103,13 @@ export async function tirion(opts: {
     if (ok) return result;
 
     // A free-tier per-minute 429 inside the child build agent exits Tirion as a failure. Wait and
-    // rerun it with a clean app/ so a half-written fix is never mistaken for the model's answer.
+    // rerun it from a clean base so a half-written fix is never mistaken for the model's answer.
     const haystack = `${result.stdout}\n${result.stderr}\n${typeof parsed?.error === "string" ? parsed.error : ""}`;
     if (attempt < MAX_RATE_LIMIT_RETRIES && isRateLimitText(haystack) && !isDailyQuotaText(haystack)) {
       const waitMs = rateLimitWaitMs(haystack, attempt);
       opts.onRetry?.({ attempt: attempt + 1, waitMs });
-      await run("git", ["checkout", "--", "app"], { cwd: opts.cwd });
-      await run("git", ["clean", "-fd", "app"], { cwd: opts.cwd });
+      if (baseHead) await run("git", ["reset", "--hard", baseHead], { cwd: opts.cwd });
+      await run("git", ["clean", "-fd", ...(opts.cleanPathsOnRetry ?? ["app"])], { cwd: opts.cwd });
       await sleepMs(waitMs);
       continue;
     }

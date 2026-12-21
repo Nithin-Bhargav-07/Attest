@@ -108,6 +108,8 @@ export async function reproduce(item: QueueItem, night: string): Promise<Reprodu
     cwd: ROOT,
     sessionPrefix: `reproduce-${safeKey(item.key)}`,
     timeoutSeconds: 900,
+    cleanPathsOnRetry: ["app", "tests/regression"],
+    onUnwind: (info) => log(night, { step: "tirion_unwind", issue: item.key, phase: "reproduce", commit: info.commit.slice(0, 12) }),
     onRetry: (info) => log(night, { step: "tirion_retry", issue: item.key, phase: "reproduce", attempt: info.attempt, waitMs: info.waitMs, reason: "rate_limit" }),
   });
   log(night, {
@@ -240,7 +242,9 @@ export async function fix(item: QueueItem, testPath: string, night: string, atte
     cwd: ROOT,
     sessionPrefix: `fix-${safeKey(item.key)}-${attempt}`,
     timeoutSeconds: 1200,
-    onRetry: (info) => log(night, { step: "tirion_retry", issue: item.key, phase: "fix", attempt: info.attempt, waitMs: info.waitMs, reason: "rate_limit" }),
+    cleanPathsOnRetry: ["app"],
+    onUnwind: (info) => log(night, { step: "tirion_unwind", issue: item.key, phase: "fix", attempt, commit: info.commit.slice(0, 12) }),
+    onRetry: (info) => log(night, { step: "tirion_retry", issue: item.key, phase: "fix", attempt, waitMs: info.waitMs, reason: "rate_limit", retry: info.attempt }),
   });
   // Include newly created files in the diff (intent-to-add only; no content is staged).
   await run("git", ["add", "-N", "app", "src"], { cwd: ROOT });
