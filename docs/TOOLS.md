@@ -1,7 +1,7 @@
 # Tools: verified facts
 
-What was verified on this machine, on the installed versions, on **Dec 20, 2026**. Everything below
-was observed or tested during this build; vendor docs were treated as hints until checked.
+What was verified on this machine, on the installed versions, on **Dec 20–21, 2026**. Everything
+below was observed or tested during this build; vendor docs were treated as hints until checked.
 
 | Component | Version |
 |---|---|
@@ -58,6 +58,22 @@ utility = "attest-gemini"
   users). `parseQuickLine` fixes took seconds with `gemini-3.5-flash-lite`.
 - Vortex is a paid add-on and is not used; there are no `tirion vortex` calls anywhere in this repo.
 
+### Workspace commits and the wrapper's unwind (observed Dec 21)
+
+- With `--access workspace`, a real Tirion fixer can run `git commit` itself on the current branch.
+  During the Dec 21 rehearsal (`killtest7`) a fix call committed its edit to `main`; `git diff`
+  then looked empty to the fix tool, which reported `changed:false`, and the agent retried, leaving
+  two commits on the PR branch.
+- `src/lib/tirion.ts` now records `HEAD` before every call and, after the call returns, moves
+  `HEAD` back to that base with `git reset --mixed` (or discards unrelated history with
+  `git reset --hard`); the edit stays as ordinary working-tree changes and the supervisor logs
+  `tirion_unwind`. It also runs the mixed reset when `HEAD` did not move, so staged-only edits are
+  visible to `git diff`. Verified against a fake `tirion` that runs `git add` + `git commit`:
+  `HEAD` returned to the base, `app/a.ts` showed as a modification and `app/b.ts` as untracked.
+- The supervisor additionally pins `baseSha` in `.attest/state/<night>.json` at shift start and
+  resets `main` to it before every issue (`killtest8`: local `main` stayed at the pinned base and
+  the branch ended with a single commit).
+
 ## 2. Omega 1.3.0 (`@future-agi/omega-core`)
 
 ### Imports actually used
@@ -84,7 +100,7 @@ await worker.run(); // returns { runs, dispatched, ... } when the queue is drain
   `~/.omega/store.key` unless `OMEGA_STORE_KEY` is set. A plain store is refused.
 - `maxTurns` defaults low (8); this crew sets 30 per issue.
 
-### Crash semantics — verified with `kill -9` on the real supervisor (`killtest4`, real Gemini)
+### Crash semantics — verified with `kill -9` on the real supervisor (real Gemini, Dec 20–21)
 
 - **Kill between tool steps / during a model call:** the run stays `running` in the store; on restart
   the worker waits out the 30 s stale window (`recover_wait`), requeues it (`recover`,
@@ -93,12 +109,36 @@ await worker.run(); // returns { runs, dispatched, ... } when the queue is drain
 - **Kill inside a started tool step** (Tirion child mid-edit during `fix`): Omega refuses to replay
   the started step. Recovered run ends `failed` with:
   `Durable tool step <id>-1 is started; its external effect is indeterminate, so Omega will not execute it again.`
-  Omega does **not** resume that run. The crew waits for the orphaned `tirion` child to exit, counts
-  the attempt, dispatches attempt 2 (max 2), serves `reproduce` from its cached artifact, restores
-  the frozen test byte-for-byte (`freeze_restore`), and completes fix → verify → admit. Result:
-  one PR, no test rewrite.
+  Omega does **not** resume that run. The crew gives the orphaned `tirion` child a 5-second grace,
+  then terminates it (`orphan_stop`, SIGTERM then SIGKILL), counts the attempt, dispatches attempt 2
+  (max 2), serves `reproduce` from its cached artifact, restores the frozen test byte-for-byte
+  (`freeze_restore`), and completes fix → verify → admit. Result: one PR, no test rewrite. Verified
+  in `killtest4` (PR #3), `killtest7` (PR #4) and `killtest8` (PR #5); all rehearsal PRs were closed
+  and their branches deleted.
+- **Rehearsal findings that changed the code:**
+  - `killtest5`: attempt 2's first Gemini call hit the free-tier rate limit (below) and failed the
+    item; no PR. Led to `src/lib/retry.ts` and the two retry layers.
+  - `killtest6`: the orphaned `tirion` child hung; the old supervisor waited up to 20 minutes for
+    it, so a short rehearsal clock expired before recovery. Now a 5 s grace, then SIGTERM/SIGKILL
+    (`orphan_stop`).
+  - `killtest7`: exposed Tirion's own `git commit` (above); the supervisor now pins `baseSha`.
 - `DurableRunWorker` returned run records including `id, status, error, sessionId`; the session id
   `attest-<night>-<safeKey>-<attempt>` maps a recovered record back to its queue item.
+
+### Free-tier rate limits (Gemini, observed Dec 20–21)
+
+- Gemini's free tier allows **15 requests/minute per model** for `gemini-3.5-flash-lite`, shared by
+  the crew and Tirion child processes. The 429 body reads `You exceeded your current quota` /
+  `Generate content requests per minute limit exceeded` / `Please retry in 747ms`.
+- Omega marks a 429 containing `exceeded your current quota` as a spent quota and does not retry it.
+- The crew's `ChatCompletionsCompatibleProvider` is given a custom `fetch` that reads the 429 body,
+  waits `rateLimitWaitMs` (2/5/15/30/60 s, at least the vendor's `retry in`, capped at 65 s) and
+  retries up to 5 times, logging `model_retry`. `src/lib/tirion.ts` does the same around a failed
+  step: fresh session id, reset the call's paths, log `tirion_retry`, retry up to 5 times. Daily
+  quota wording is never retried.
+- Status: unit-tested in `tests/unit/retry.test.ts` (23/23 tests pass); a full rehearsal has not
+  yet hit a 429 under the new retry code, so live retry events would appear as `model_retry` /
+  `tirion_retry` lines in a night log when they occur.
 
 ## 3. SonarQube Cloud
 

@@ -59,10 +59,21 @@ killed mid-issue and restarted:
   reproduce/freeze.
 - If the kill lands **inside a tool's external effect** (for example while a Tirion child is
   mid-edit), Omega refuses to re-execute the started step and fails that run as indeterminate. On
-  restart the supervisor waits for the orphaned `tirion` child to exit, counts the attempt, and
-  retries the issue as attempt 2 (cap 2) using persisted artifacts: the frozen test is restored
+  restart the supervisor gives the orphaned `tirion` child a short 5-second grace, then terminates
+  it (`orphan_stop`) so it cannot hold recovery hostage or race the tree reset, counts the attempt,
+  and retries the issue as attempt 2 (cap 2) using persisted artifacts: the frozen test is restored
   byte-for-byte from its saved copy (`freeze_restore`) and the reproduce result comes from cache.
   At most two model attempts, one PR.
+- **Pinned base and Tirion commits:** the supervisor records `baseSha` at shift start and returns
+  to it before every issue (`main` never advances during the night). A Tirion child with workspace
+  access can run `git commit` itself — observed in a rehearsal — so the wrapper records `HEAD`
+  before each call, unwinds any commit back to that base keeping the edits as working-tree changes
+  (`tirion_unwind`), and always unstages so the guard and receipt see a normal patch.
+- **Free-tier rate limits:** Gemini 3.5 Flash-Lite allows 15 requests/minute per model. Gemini's
+  per-minute HTTP 429 says "exceeded your current quota", which Omega's built-in retry treats as a
+  spent quota. Both the crew's provider fetch and the Tirion wrapper therefore wait out per-minute
+  429s with bounded backoff (2/5/15/30/60 s, capped at 65 s, up to 5 retries; logged as
+  `model_retry` / `tirion_retry`) and never retry a daily quota.
 - The shift clock (`startedAt`) is persisted in `.attest/state/<night>.json`, so a restart
   continues the same 8-hour shift rather than starting a new one.
 - After a run ends without reaching admit, the attempt is noted; after 2 attempts the item is
@@ -95,7 +106,8 @@ night's log. The real night runs in this repo with real credentials and its mach
 | `src/crew.ts` | Supervisor: shift clock, queue, durable runs, recovery, commit-free morning report |
 | `src/tools.ts` | The five Omega tools (`reproduce_and_freeze`, `fix`, `verify`, `admit`, `escalate`) |
 | `src/lib/steps.ts` | Deterministic implementations of the steps and the receipt |
-| `src/lib/tirion.ts` | Headless Tirion wrapper (`result-json`, unique session ids, `fail-on-ask`) |
+| `src/lib/tirion.ts` | Headless Tirion wrapper (`result-json`, unique session ids, `fail-on-ask`, commit unwind, rate-limit retry) |
+| `src/lib/retry.ts` | Per-minute 429 detection, daily-quota guard and bounded backoff helpers |
 | `src/lib/sonar.ts`, `src/lib/queue.ts`, `src/lib/github.ts` | SonarQube Cloud reads, queue/lanes, GitHub REST + git helpers |
 | `src/cli.ts` | `attest doctor`, `attest check`, `attest verify` |
 | `guard/diff_guard.py` | `freeze` / `check`: frozen-test hashes, literal extraction, allowlist and leak guard; zero third-party deps |

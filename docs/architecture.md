@@ -86,8 +86,9 @@ receipt (or one key).
   Timeouts: 900s reproduce, 1200s fix.
 - **Crash recovery:** `DurableRunWorker({recoverStaleAfterMs: 30000, pollIntervalMs: 1000})`.
   A `SIGKILL`ed supervisor leaves its run `running` in the store. On restart the supervisor:
-  1. waits for any orphaned `tirion` child (matched by its prompt path) to exit so it cannot race
-     the resumed run;
+  1. waits briefly for any orphaned `tirion` child (matched by its prompt path) to finish, then
+     terminates it (`orphan_stop`, SIGTERM then SIGKILL) so it cannot hold recovery hostage or
+     race the resumed run;
   2. lets the worker wait for the run to go stale, requeue it and resume it after the last saved
      tool turn — no repeat of reproduce/freeze/fix already completed;
   3. logs `recover_wait` while the run is still inside the stale window, `recover` when it
@@ -97,8 +98,9 @@ receipt (or one key).
      supervisor logs `run_end ... failed`, counts the attempt, and retries the item as attempt 2
      while attempts remain; cached `reproduce.json` is served without a new model call and
      `freeze()` restores the saved frozen test byte-for-byte (`freeze_restore`);
-  5. after each run, resets the working tree to `main` and clears `app/`, `src/` (none expected),
-     `tests/regression/` working files, so the next issue branches from a clean base.
+  5. after each run, returns the working tree to the night's pinned `baseSha` on `main` (recorded
+     at shift start) and clears `app/`, `src/` (none expected), `tests/regression/` working files,
+     so the next issue branches from a clean base and `main` never moves.
   If a run ends without reaching admit in any in-flight status (`claimed`, `frozen`, `fixed`), the
   attempt is noted; after 2 attempts the item is refused and reported. Already-`verified` items
   whose admit was interrupted are admitted deterministically at the top of the loop
@@ -108,6 +110,15 @@ receipt (or one key).
 - **Retries:** the frozen test is cached under `.attest/work/<key>/` (copy of the bytes + manifest).
   On attempt 2 the tree is clean, so `freeze()` restores the copy only if its hash still equals
   the cached freeze hash; the fix prompt includes the previous verifier detail.
+- **Tirion commits:** before each Tirion call the wrapper records `HEAD`; afterwards it moves
+  `HEAD` back to that base with `git reset --mixed`, keeping any Tirion-made commit's changes as
+  working-tree edits (`tirion_unwind`). Even when `HEAD` did not move it runs the mixed reset so
+  staged-only edits are visible to `git diff` and the guard.
+- **Rate limits:** the Gemini free tier allows 15 requests/minute per model. Per-minute 429s are
+  waited out with bounded backoff (2/5/15/30/60 s, capped at 65 s, up to 5 retries) in both the
+  crew provider's custom `fetch` (`model_retry`) and the Tirion wrapper around a failed step
+  (`tirion_retry`, which resets the call's paths and uses a fresh session id). Daily-quota failures
+  are not retried. Detection and waits live in `src/lib/retry.ts` and are unit-tested.
 - **Shift clock:** the loop checks elapsed hours only between issues. When the queue is idle it
   re-collects from Sonar at most every 10 minutes, sleeps 120s between checks (shorter near the
   end), and exits at `ATTEST_SHIFT_HOURS`. `writeReport()` regenerates
@@ -125,8 +136,10 @@ receipt (or one key).
   API and to git via a local credential helper that echoes `$GITHUB_TOKEN` from the process
   environment at push time; nothing secret is stored in `.git/config`. Tirion keeps its own
   credential store. Receipts, logs and reports contain no secrets.
-- **Filesystem race after kill:** handled by the orphan wait before recovery; if an orphan stays
-  alive past 20 minutes the supervisor logs `orphan_timeout` and proceeds.
+- **Filesystem race after kill:** handled by a 5-second grace, then `orphan_stop` (SIGTERM, then
+  SIGKILL) on any surviving `tirion` child before recovery; the started tool step is already
+  indeterminate, so attempt 2 runs from persisted artifacts. If a child somehow survives the kill
+  polls the supervisor logs `orphan_timeout` and proceeds.
 
 ## What was cut and why it is not claimed
 
