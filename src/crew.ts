@@ -229,21 +229,41 @@ async function main(): Promise<void> {
 
   const elapsed = () => (Date.now() - startedAt.getTime()) / 3_600_000;
 
-  // After a hard kill, a child tirion from the dead supervisor can still be editing files. Wait for
-  // it to exit before resuming, or the resumed run would race it.
+  // After a hard kill, a child tirion from the dead supervisor can still be running (possibly
+  // stuck, since its parent is gone). Its tool turn is already recorded as started, so Omega marks
+  // it indeterminate and attempt 2 runs from persisted artifacts; a short grace lets a finishing
+  // child leave cleanly, then the orphan is terminated so it cannot hold recovery hostage or race
+  // the tree reset.
+  async function orphanTirionPids(): Promise<string[]> {
+    const pg = await run("pgrep", ["-f", "tirion .*--prompt @.*\\.attest/work/"], { cwd: ROOT });
+    return pg.code === 0 && pg.stdout.trim() ? pg.stdout.trim().split(/\s+/) : [];
+  }
   async function waitForOrphanTirion(): Promise<void> {
-    let waited = 0;
-    for (;;) {
-      const pg = await run("pgrep", ["-f", "tirion .*--prompt @.*\\.attest/work/"], { cwd: ROOT });
-      if (pg.code !== 0 || !pg.stdout.trim()) return;
-      if (waited === 0) log(night, { step: "orphan_wait", pids: pg.stdout.trim().split(/\s+/), note: "waiting for a surviving tirion child before resuming" });
-      if (waited >= 1_200_000) {
-        log(night, { step: "orphan_timeout", pids: pg.stdout.trim().split(/\s+/) });
-        return;
-      }
-      await sleep(2000);
-      waited += 2000;
+    let pids = await orphanTirionPids();
+    if (pids.length === 0) return;
+    log(night, { step: "orphan_wait", pids, note: "a killed supervisor left a tirion child; waiting briefly before terminating it" });
+    for (let i = 0; i < 5; i += 1) {
+      await sleep(1000);
+      pids = await orphanTirionPids();
+      if (pids.length === 0) return;
     }
+    for (const signal of ["SIGTERM", "SIGKILL"] as const) {
+      for (const pid of pids) {
+        try {
+          process.kill(Number(pid), signal);
+        } catch {
+          /* already gone */
+        }
+      }
+      log(night, { step: "orphan_stop", pids, signal });
+      const polls = signal === "SIGTERM" ? 10 : 20;
+      for (let i = 0; i < polls; i += 1) {
+        await sleep(500);
+        pids = await orphanTirionPids();
+        if (pids.length === 0) return;
+      }
+    }
+    log(night, { step: "orphan_timeout", pids });
   }
   log(night, {
     step: "shift_start",
