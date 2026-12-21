@@ -1,0 +1,11 @@
+{
+  "night": "2026-12-21",
+  "startedAt": "2026-12-21T05:51:50.406Z",
+  "elapsedHours": 8,
+  "shiftHours": 8,
+  "gate": "OK",
+  "queue": 1,
+  "admitted": 1,
+  "refused": 0,
+  "waiting": 0
+}

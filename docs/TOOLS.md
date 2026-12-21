@@ -136,9 +136,10 @@ await worker.run(); // returns { runs, dispatched, ... } when the queue is drain
   retries up to 5 times, logging `model_retry`. `src/lib/tirion.ts` does the same around a failed
   step: fresh session id, reset the call's paths, log `tirion_retry`, retry up to 5 times. Daily
   quota wording is never retried.
-- Status: unit-tested in `tests/unit/retry.test.ts` (23/23 tests pass); a full rehearsal has not
-  yet hit a 429 under the new retry code, so live retry events would appear as `model_retry` /
-  `tirion_retry` lines in a night log when they occur.
+- Status: unit-tested in `tests/unit/retry.test.ts` (24 unit tests / 26 total tests pass); no
+  rehearsal or real shift has hit a 429 under the new retry code, so live retry events would appear
+  as `model_retry` / `tirion_retry` lines in a night log when they occur. The real 2026-12-21 shift
+  log has **0** `model_retry` and **0** `tirion_retry` events.
 
 ## 3. SonarQube Cloud
 
@@ -165,6 +166,11 @@ await worker.run(); // returns { runs, dispatched, ... } when the queue is drain
 - **First real scan numbers:** 94.3% coverage (486 lines to cover, 6 uncovered), 0.0% duplicated
   lines, 395 ncloc, 1 open issue (`typescript:S8786`, `app/src/invoice.ts:152`). Local c8 report:
   98.76% lines, 81.54% branches, 91.66% functions.
+- **Real 2026-12-21 outcome:** the crew's PR #6 (`0959fff`) passed its receipt, CI and the Sonar PR
+  gate, but the post-merge `main` scan still reported `typescript:S8786` OPEN because the narrowed
+  regex still backtracked. Follow-up commit `b991d94` replaced `parseQuickLine`'s regex with
+  deterministic string parsing (+ unit tests); Sonar then marked `AaKSTWoZgDY9FuzkdFj5`
+  `CLOSED / FIXED`, open issues = 0, `main` gate OK, CI run `50820051177` green.
 - **Rule keys checked live via `/api/rules/show`:** `javascript:S2259` (null deref),
   `typescript:S1440` (`==`/`!=`), `typescript:S6544` (promise misuse), `typescript:S3699` (void
   return used), `typescript:S4822` (rejection swallowed by `try`), `typescript:S1244` (float
