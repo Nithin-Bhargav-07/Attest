@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run, truncate } from "./exec.js";
+import { isDailyQuotaText, isRateLimitText, MAX_RATE_LIMIT_RETRIES, rateLimitWaitMs, sleepMs } from "./retry.js";
 
 export interface TirionResult {
   ok: boolean;
@@ -29,42 +30,61 @@ export async function tirion(opts: {
   sessionPrefix: string;
   timeoutSeconds?: number;
   access?: "workspace" | "auto";
+  onRetry?: (info: { attempt: number; waitMs: number }) => void;
 }): Promise<TirionResult> {
   const slug = opts.sessionPrefix.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 100);
-  const sessionId = `${slug}-${randomBytes(3).toString("hex")}`;
   const timeoutSeconds = opts.timeoutSeconds ?? 900;
-  const args = [
-    "--prompt", `@${opts.promptPath}`,
-    "--format", "result-json",
-    "--session-id", sessionId,
-    "--timeout", String(timeoutSeconds),
-    "--access", opts.access ?? "workspace",
-    "--prompt-permission-mode", "fail-on-ask",
-  ];
-  const r = await run("tirion", args, { cwd: opts.cwd, timeoutMs: timeoutSeconds * 1000 + 30_000 });
+  for (let attempt = 0; ; attempt += 1) {
+    // A fresh id per invocation: Tirion refuses an id that already names a session, so a retried
+    // step (after a crash or a rate limit) must never collide with the failed one.
+    const sessionId = `${slug}-${randomBytes(3).toString("hex")}`;
+    const args = [
+      "--prompt", `@${opts.promptPath}`,
+      "--format", "result-json",
+      "--session-id", sessionId,
+      "--timeout", String(timeoutSeconds),
+      "--access", opts.access ?? "workspace",
+      "--prompt-permission-mode", "fail-on-ask",
+    ];
+    const r = await run("tirion", args, { cwd: opts.cwd, timeoutMs: timeoutSeconds * 1000 + 30_000 });
 
-  let parsed: any;
-  for (const line of r.stdout.trim().split("\n").reverse()) {
-    if (!line.startsWith("{")) continue;
-    try {
-      parsed = JSON.parse(line);
-      break;
-    } catch {
-      /* keep looking */
+    let parsed: any;
+    for (const line of r.stdout.trim().split("\n").reverse()) {
+      if (!line.startsWith("{")) continue;
+      try {
+        parsed = JSON.parse(line);
+        break;
+      } catch {
+        /* keep looking */
+      }
     }
-  }
 
-  const classification: string | undefined = parsed?.exit_classification;
-  const ok = r.code === 0 && parsed?.exit_code === 0 && classification === "success";
-  return {
-    ok,
-    finalText: typeof parsed?.final_text === "string" ? parsed.final_text : truncate(r.stdout, 1500),
-    sessionId: parsed?.session_id ?? sessionId,
-    classification: classification ?? (r.code === 0 ? "unknown" : "process_failed"),
-    exitCode: r.code,
-    stdout: r.stdout,
-    stderr: r.stderr,
-  };
+    const classification: string | undefined = parsed?.exit_classification;
+    const ok = r.code === 0 && parsed?.exit_code === 0 && classification === "success";
+    const result: TirionResult = {
+      ok,
+      finalText: typeof parsed?.final_text === "string" ? parsed.final_text : truncate(r.stdout, 1500),
+      sessionId: parsed?.session_id ?? sessionId,
+      classification: classification ?? (r.code === 0 ? "unknown" : "process_failed"),
+      exitCode: r.code,
+      stdout: r.stdout,
+      stderr: r.stderr,
+    };
+    if (ok) return result;
+
+    // A free-tier per-minute 429 inside the child build agent exits Tirion as a failure. Wait and
+    // rerun it with a clean app/ so a half-written fix is never mistaken for the model's answer.
+    const haystack = `${result.stdout}\n${result.stderr}\n${typeof parsed?.error === "string" ? parsed.error : ""}`;
+    if (attempt < MAX_RATE_LIMIT_RETRIES && isRateLimitText(haystack) && !isDailyQuotaText(haystack)) {
+      const waitMs = rateLimitWaitMs(haystack, attempt);
+      opts.onRetry?.({ attempt: attempt + 1, waitMs });
+      await run("git", ["checkout", "--", "app"], { cwd: opts.cwd });
+      await run("git", ["clean", "-fd", "app"], { cwd: opts.cwd });
+      await sleepMs(waitMs);
+      continue;
+    }
+    return result;
+  }
 }
 
 export function writePrompt(dir: string, name: string, body: string): string {

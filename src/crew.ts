@@ -17,6 +17,7 @@ import { crewTools, issueInputPath } from "./tools.js";
 import { admit, issueDir, readArtifact, safeKey, type Receipt } from "./lib/steps.js";
 import { run } from "./lib/exec.js";
 import { gateStatus } from "./lib/sonar.js";
+import { isDailyQuotaText, isRateLimitText, MAX_RATE_LIMIT_RETRIES, rateLimitWaitMs, sleepMs } from "./lib/retry.js";
 
 const SLEEP_MS = Number(process.env.ATTEST_POLL_MS ?? 120_000);
 const COLLECT_INTERVAL_MS = Number(process.env.ATTEST_COLLECT_MS ?? 10 * 60 * 1000);
@@ -46,15 +47,33 @@ function agentSpec(): AgentSpec {
   return { ...spec, model: modelName() };
 }
 
-function buildRuntime(): OmegaRuntime {
+function buildRuntime(night: string): OmegaRuntime {
   const apiKey = process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY;
   if (!apiKey) throw new Error("GEMINI_API_KEY is not set (see .env.example)");
   const model = modelName();
+  const baseFetch = globalThis.fetch;
+  // The free tier's 15 requests/minute limit is per model and shared with Tirion child processes.
+  // Wait out a per-minute 429 here so a busy minute never fails the durable run; give up at once on
+  // a daily quota, which waiting cannot cure.
+  const rateLimitAwareFetch: typeof fetch = async (input, init) => {
+    let response = await baseFetch(input, init);
+    for (let attempt = 0; response.status === 429 && attempt < MAX_RATE_LIMIT_RETRIES; attempt += 1) {
+      const body = await response.clone().text().catch(() => "");
+      if (isDailyQuotaText(body)) break;
+      const waitMs = rateLimitWaitMs(body, attempt);
+      log(night, { step: "model_retry", status: response.status, attempt: attempt + 1, waitMs });
+      await response.body?.cancel().catch(() => undefined);
+      await sleepMs(waitMs);
+      response = await baseFetch(input, init);
+    }
+    return response;
+  };
   const provider = new ChatCompletionsCompatibleProvider({
     id: model,
     model,
     baseUrl: process.env.MODEL_BASE_URL ?? "https://generativelanguage.googleapis.com/v1beta/openai",
     apiKey,
+    fetch: rateLimitAwareFetch,
   });
   const providers = new ProviderRegistry().register(provider);
   const tools = new ToolRegistry();
@@ -203,7 +222,7 @@ async function main(): Promise<void> {
   const startedAt = new Date(state.startedAt);
   saveState(state);
 
-  const runtime = buildRuntime();
+  const runtime = buildRuntime(night);
   const store = new FileDurableRunStore(join(ROOT, ".omega", `runs-${night}.json`));
   const controller = new DurableRunController({ runtime, store });
   const spec = agentSpec();
