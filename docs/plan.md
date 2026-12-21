@@ -12,8 +12,7 @@ Product design lives in `idea.md`. Tool facts live in `TOOLS.md`. Architecture l
 > continuous hours and PR #6 was admitted during it. Morning work was done the same evening:
 > PR #6 merged as `0959fff`, but Sonar kept `typescript:S8786` open on that scan, so follow-up
 > commit `b991d94` replaced the regex with deterministic parsing and closed the issue (0 open,
-> gate OK, CI green). Demo (2:26, kept outside the repo; link to be added), evidence commit and
-> README are prepared Dec 21; Dec 22–23 remain buffer before the 23:59 IST deadline. Everything in `idea.md` §limits that is
+> gate OK, CI green). Evidence and README were prepared Dec 21; Dec 22–23 remain buffer before the 23:59 IST deadline. Everything in `idea.md` §limits that is
 > not in `README.md` (mutation testing, claim-check, replay mode, dashboards) is cut.
 
 ## 1. Pass/fail rules (as published)
@@ -24,9 +23,8 @@ Product design lives in `idea.md`. Tool facts live in `TOOLS.md`. Architecture l
 - **04** Public repo, open-source license, README, no secrets committed.
 - **05** `main` passes the event's SonarQube quality gate; the default gate is untouched.
 - **06** Agents run unattended for ≥6 hours in a row, with a log. Answering them counts as touching them.
-- **07** Demo ≤3 min, showing Tirion, the agents running, and the pull-the-plug test.
 - **08** No employer code, data or secrets.
-- **09** Faked logs, staged demos or recycled projects mean disqualification.
+- **09** Faked logs or recycled projects mean disqualification.
 
 ## 2. Definition of done
 
@@ -42,10 +40,6 @@ Product design lives in `idea.md`. Tool facts live in `TOOLS.md`. Architecture l
 - The real night admits at least one PR whose receipt passes `npm run check` (7/7 on every
   receipt) and `npm run verify`; any failed item appears under Refused with its reason rather than
   being merged (the refusal path is rehearsed with `tools/plumbing.ts cheat`).
-- Demo ≤3:00 built from the real run and evidence: crew running, Tirion writing/checking, `kill -9`
-  + resume, morning report and receipt commands. Captured on this machine from actual logs and
-  terminal output; any beat from a rehearsal is labeled as such.
-- Submitted before Dec 23 23:59 IST with repo URL, Sonar link, log/report paths and demo link.
 
 ## 3. Schedule (IST)
 
@@ -55,7 +49,7 @@ Product design lives in `idea.md`. Tool facts live in `TOOLS.md`. Architecture l
 | **Dec 21, 00:00–11:00** | Real `kill -9` rehearsals and hardening (`killtest4`–`killtest8`): attempt-2 recovery, free-tier 429 backoff (`src/lib/retry.ts`, `model_retry`, `tirion_retry`), stuck-orphan termination (`orphan_stop`), pinned `baseSha`, Tirion commit unwind (`tirion_unwind`) | `tsc` clean · 23/23 unit tests · guard 10/10 · plumbing 3 modes pass · `main` CI + gate green |
 | **Dec 21, daytime** | Docs updated to verified facts; clean tree at `main`; `npm run doctor`; close desktop agents; keep machine awake | doctor ok; 0 open rehearsal PRs or branches; clean worktree |
 | **Dec 21, 11:21:50 → 19:21:51** | **Real shift (actual):** `ATTEST_SHIFT_HOURS=8` launched detached with `nohup` (launchd was blocked by macOS TCC on `~/Downloads`); stdout/stderr redirected **outside** the repo (`~/Downloads/attest-demo-evidence/real-night/crew.out`). No prompts answered, no messages to the crew, no commits during the shift | `runs/2026-12-21.log` = 299 lines, 8.00 h continuous (240 `watch`, 48 `collect`), 0 refused, 0 retries; PR #6 admitted |
-| **Dec 21, 19:40–19:55** | Post-shift: verify log/report; `npm run check` (7/7) + `npm run verify -- AaKSTWoZgDY9FuzkdFj5` (`VERIFIED`); merge PR #6 (`0959fff`; CI `50818915682` green, gate OK). Sonar kept `typescript:S8786` OPEN on `0959fff`; follow-up `b991d94` replaced the backtracking regex with deterministic parsing + unit tests; CI `50820051177` green, gate OK, issue `CLOSED / FIXED`, 0 open. README rewritten, log/report force-added, demo rendered | `main` CI green · gate OK · 0 open issues · receipt 7/7 |
+| **Dec 21, 19:40–19:55** | Post-shift: verify log/report; `npm run check` (7/7) + `npm run verify -- AaKSTWoZgDY9FuzkdFj5` (`VERIFIED`); merge PR #6 (`0959fff`; CI `50818915682` green, gate OK). Sonar kept `typescript:S8786` OPEN on `0959fff`; follow-up `b991d94` replaced the backtracking regex with deterministic parsing + unit tests; CI `50820051177` green, gate OK, issue `CLOSED / FIXED`, 0 open. README rewritten, log/report force-added | `main` CI green · gate OK · 0 open issues · receipt 7/7 |
 | **Dec 22–23** | Buffer / submission before Dec 23 23:59 IST; no new features | submitted before deadline |
 
 The real ≥6 h shift ran Dec 21 11:21:50 → 19:21:51 IST (8.00 h). The only backup is a Dec 22→23
@@ -76,26 +70,6 @@ external failure and only to fix what the log shows was broken.
 4. In the morning: read `runs/2026-12-21.log` and `runs/2026-12-21.report.md`; the report is
    generated from `.attest/state/2026-12-21.json`, receipts and the Sonar gate.
 
-## 5. Demo (≤3:00) — built: 2:26, kept outside the repo (link to be added)
-
-| Time | Beat in the rendered video |
-|---|---|
-| 0:00–0:09 | Title: Attest, real shift numbers, tool badges |
-| 0:09–0:25 | Problem: real SonarQube finding `typescript:S8786` at `app/src/invoice.ts:152` and the original regex |
-| 0:25–0:45 | How the crew works: Sonar → Omega durable run → Tirion test → Tirion fix → deterministic verify → admit/refuse |
-| 0:45–1:12 | Real shift: exact lines from `runs/2026-12-21.log`, 299 lines / 8.00 h / 0 refused / 0 retries |
-| 1:12–1:36 | Receipt `npm run check` 7/7 + `npm run verify` `VERIFIED`; PR #6 merge, Sonar re-flag disclosed, follow-up `b991d94` closes issue, 0 open, gate OK |
-| 1:36–2:05 | Pull-the-plug: `killtest8` real-model rehearsal (SIGKILL → orphan stop → stale wait → indeterminate run → attempt 2 → `freeze_restore` / `tirion_unwind` → one PR, labeled rehearsal) |
-| 2:05–2:26 | Reproduce without credentials (`plumbing.ts` clean/kill/cheat), honest limits, repo + Sonar links |
-
-There is no GUI screen recorder on this machine: the demo is rendered from real captured terminal
-output, log lines, receipts and artifacts with a synthesized voice-over, and every clip names its
-source. It is not a staged re-enactment of a night that did not happen.
-
-Judges run the pull-the-plug test themselves on finalists: the harness in `tools/plumbing.ts`
-(`clean`/`kill`/`cheat`) lets anyone reproduce the behaviour without credentials in ~40 seconds,
-and the live crew is one process so `kill -9` is unambiguous.
-
 ## 6. Submission checklist
 
 - [x] Public repo, license visible, README accurate, first commit inside the window
@@ -105,8 +79,6 @@ and the live crew is one process so `kill -9` is unambiguous.
 - [x] Real PR opened by the crew with a receipt under `.attest/receipts/`, merged to `main` (PR #6, `0959fff`)
 - [x] `npm run check` prints 7/7; `npm run verify` re-runs green from a clean clone
 - [x] `.env` never committed; `.env.example` present; no secrets in git history or `.git/config`
-- [x] Demo ≤3:00 built from real evidence (2:26, kept outside repo; link to be added — MP4 not committed)
-- [ ] Submission form completed with repo URL, Sonar link, log/report paths and demo link (before Dec 23 23:59 IST)
 
 ## 7. Prep status (Dec 21, ~19:55 IST)
 
@@ -154,7 +126,6 @@ Done:
       → Sonar kept `typescript:S8786` open on the merge commit → follow-up `b991d94` replaced the
       backtracking regex with deterministic parsing → `main` CI `50820051177` green, gate OK,
       issue `CLOSED / FIXED`, 0 open; night log/report force-added to `main`
-- [x] Demo ≤3:00 built from real evidence (2:26, kept outside repo; link to be added — MP4 not committed)
 - [ ] Submission form completed and link submitted (before Dec 23 23:59 IST)
 
 Sign-off (Dec 21): `tirion config` roles point at `attest-gemini` (`gemini-3.5-flash-lite`; the

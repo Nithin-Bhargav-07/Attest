@@ -16,7 +16,7 @@ import { loadState, saveState, nextIssue, mergeQueue, collectIssues, stateFileEx
 import { crewTools, issueInputPath } from "./tools.js";
 import { admit, issueDir, readArtifact, safeKey, type Receipt } from "./lib/steps.js";
 import { run } from "./lib/exec.js";
-import { gateStatus } from "./lib/sonar.js";
+import { findingStatus, gateStatus } from "./lib/sonar.js";
 import { isDailyQuotaText, isRateLimitText, MAX_RATE_LIMIT_RETRIES, rateLimitWaitMs, sleepMs } from "./lib/retry.js";
 
 const SLEEP_MS = Number(process.env.ATTEST_POLL_MS ?? 120_000);
@@ -242,7 +242,9 @@ async function main(): Promise<void> {
   // child leave cleanly, then the orphan is terminated so it cannot hold recovery hostage or race
   // the tree reset.
   async function orphanTirionPids(): Promise<string[]> {
-    const pg = await run("pgrep", ["-f", "tirion .*--prompt @.*\\.attest/work/"], { cwd: ROOT });
+    // Only consider children using this workspace, never another Attest installation.
+    const escapedRoot = ROOT.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const pg = await run("pgrep", ["-f", `tirion .*--prompt @${escapedRoot}/\\.attest/work/`], { cwd: ROOT });
     return pg.code === 0 && pg.stdout.trim() ? pg.stdout.trim().split(/\s+/) : [];
   }
   async function waitForOrphanTirion(): Promise<void> {
@@ -400,6 +402,7 @@ export async function writeReport(night: string, startedAt: Date, shiftHours: nu
     /* the report should never fail because Sonar is unreachable */
   }
   const admitted = state.queue.filter((q) => q.status === "admitted");
+  const findings = await Promise.all(admitted.map((q) => findingStatus(q.key, "main")));
   const refused = state.queue.filter((q) => q.status === "refused");
   const waiting = state.queue.filter((q) =>
     ["queued", "claimed", "reproduced", "frozen", "fixed", "verified"].includes(q.status),
@@ -415,11 +418,14 @@ export async function writeReport(night: string, startedAt: Date, shiftHours: nu
   }
   lines.push("");
   lines.push(`## Admitted (${admitted.length})`);
-  for (const q of admitted) {
+  for (const [index, q] of admitted.entries()) {
     const r = readArtifact<{ number: number; url: string } | null>(q.key, "pr.json", null);
     const rec = readArtifact<Receipt | null>(q.key, "receipt.json", null);
     lines.push(`- \`${q.rule}\` ${q.path}${q.line ? `:${q.line}` : ""} · ${q.lane} · ${r?.url ? `[#${r.number}](${r.url})` : "PR ?"} · claim: ${rec?.claim ?? "—"}`);
+    const finding = findings[index]!;
+    lines.push(`  - Original finding on \`main\`: **${finding.verdict}** · ${finding.reason} · checked ${finding.checkedAt}${finding.status ? ` · Sonar status ${finding.status}` : ""}${finding.resolution ? ` / ${finding.resolution}` : ""}`);
   }
+  if (admitted.length) lines.push("", "Finding status reflects the latest available Sonar analysis of main, not proof that this PR caused the change or that the latest commit was analyzed. An open PR may not yet be reflected there; review it and recheck after analysis.");
   lines.push("");
   lines.push(`## Refused (${refused.length})`);
   for (const q of refused) lines.push(`- \`${q.rule}\` ${q.path}${q.line ? `:${q.line}` : ""} · ${q.lane} — ${q.note ?? "refused"}`);
@@ -441,6 +447,7 @@ export async function writeReport(night: string, startedAt: Date, shiftHours: nu
     admitted: admitted.length,
     refused: refused.length,
     waiting: waiting.length,
+    findings,
   });
   writeFileSync(mdPath, body);
   return mdPath;

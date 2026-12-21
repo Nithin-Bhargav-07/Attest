@@ -14,13 +14,13 @@ run, and **refuses to open a pull request its own receipt would reject**.
 | **Gate** | SonarQube Cloud **"Sonar way"** (untouched) · `main` gate **OK** · CI run `50820051177` green on final `main` (`b991d94`; merge commit run `50818915682` green too) |
 | **Receipt** | `npm run check` → 7/7 checks · `npm run verify -- AaKSTWoZgDY9FuzkdFj5` → `VERIFIED` |
 | **Evidence** | [`runs/2026-12-21.log`](runs/2026-12-21.log) (299 append-only machine-written lines) · [`runs/2026-12-21.report.md`](runs/2026-12-21.report.md) |
-| **Demo (≤3:00)** | 2:26 video rendered from real evidence — hosted separately; link to be added before submission (MP4 not committed to this repo) |
 
-**Reviewer quickstart — no credentials or network needed:**
+**Reviewer quickstart — receipt checks run offline:**
 
 ```bash
 npm run check                                  # seconds: re-hash frozen tests + audit every receipt claim
 npm run verify -- AaKSTWoZgDY9FuzkdFj5         # minutes: re-run the frozen test and the full suite
+npm run finding -- AaKSTWoZgDY9FuzkdFj5        # live Sonar status on main (requires network)
 ```
 
 `check` prints `PASS  refactor typescript:S8786  7/7  …`; `verify` prints
@@ -69,7 +69,7 @@ Attest is not another “agent opens a PR and asks you to trust it”. It is a *
 1. It reads open issues from **SonarQube Cloud** — the actual backlog, not a list we made up.
 2. For each issue it submits one **Omega durable run** of the `attest-crew` agent.
 3. **Tirion**, run headlessly in separate sessions, writes the regression/characterization test and
-   then the fix. The fixer never edits the test; the test author never sees the fix.
+   then the fix. The test is written first; the guard detects changes to it after it is frozen.
 4. **Deterministic code** runs the checks and writes a signed-off receipt (frozen-test hash,
    baseline, post-fix test + suite, guard verdicts, literal-leak scan).
 5. `admit()` re-checks the receipt in code and only then commits to `attest/<key>`, pushes, and
@@ -83,6 +83,21 @@ and logged every check-in until the shift ended. PR #6 passed its receipt, CI an
 but Sonar's post-merge scan still reported the regex rule open; a post-shift follow-up commit
 (`b991d94`) replaced the regex with deterministic string parsing and the issue then closed as fixed.
 That sequence is documented below without hiding the follow-up.
+
+---
+
+### Finding status is separate from the quality gate
+
+New receipts record the original Sonar finding as **unverified** when the PR opens. The morning
+report queries Sonar for the exact issue on `main` and records `fixed`, `open`, or `unverified`,
+with a timestamp and Sonar status. `npm run finding -- <issue-key>` performs the same live check.
+Only an explicit `FIXED` resolution on the original issue counts as fixed. Missing results,
+non-fix resolutions and API errors are unverified. A PR may not yet be merged or analyzed when
+this check runs; recheck after the relevant analysis. Sonar's latest available analysis may not
+reflect the latest commit. The observation does not prove which PR or commit resolved the issue,
+and is not a merge authorization. Configure GitHub branch protection or rulesets separately to
+require the CI check before merging. The historical run and its receipt
+remain unchanged; this check was added afterwards.
 
 ---
 
@@ -132,8 +147,8 @@ Excerpt from the beginning of `runs/2026-12-21.log` (real lines, timestamps UTC)
 ```
 
 *Honest note on the backlog:* this repo's SonarQube Cloud project is a sample invoicing app built
-inside the hackathon window; its real backlog started at **one** finding. The crew's PR #6 fixed it
-in code and the post-shift follow-up closed the Sonar issue. We did not plant defects to make the
+inside the hackathon window; its real backlog started at **one** finding. The crew's PR #6 proposed
+a change but did not clear the Sonar issue; the post-shift follow-up did. We did not plant defects to make the
 log look busier. The same loop would collect new findings on each 10-minute Sonar poll; the report
 says so if the backlog is empty.
 
@@ -148,7 +163,7 @@ crew is a headless **Tirion** subprocess; every verdict is deterministic code.
 | Step | Tool | Who writes / decides | What is recorded |
 |---|---|---|---|
 | 1. Reproduce + freeze | `reproduce_and_freeze` | **Tirion session A** writes one test file; verifier confirms baseline: must **fail** in the bug lane, **pass** in the refactor lane; `guard/diff_guard.py freeze` hashes the test and extracts its literals | frozen test, SHA-256, baseline, literals |
-| 2. Fix | `fix` | **Tirion session B**, fresh session: sees only the test *output* (bug lane) or the issue text (refactor lane) — never the test's assertions | patch under `app/` only |
+| 2. Fix | `fix` | **Tirion session B**, fresh session: prompted with test output (bug lane) or the issue text (refactor lane); workspace access is not a security boundary | patch under `app/` only |
 | 3. Verify | `verify` | **Deterministic code** (no model): frozen hash unchanged, frozen test passes, full suite passes, diff inside `app/`, no frozen literal leaked into source | `checks` map |
 | 4. Admit / refuse | `admit` / `escalate` | `admit()` re-reads the receipt checks **in code**; only then commits `app/` + test + receipt on `attest/<key>`, pushes, opens one PR. On any failure: refuse/escalate and report | PR link, receipt |
 
@@ -209,8 +224,7 @@ network or credentials. `npm run verify` actually re-runs the frozen test and th
   and `check` re-hash it; `guard/diff_guard.py` treats any change under `tests/` as a violation.
 - It cannot hide extra edits: the guard allows changed paths only under `app/` (plus the frozen test
   and receipt); CI, guard, config, scripts, tests are all violations.
-- It cannot hardcode the expected values: the guard extracts string literals from the frozen test
-  and rejects any of them appearing in new source under `app/`.
+- The guard detects matching frozen-test string literals in new source under `app/`; it cannot prove the absence of hardcoding.
 - It cannot call `admit` and bypass verification: `admit()` re-reads the receipt checks in code and
   throws if any failed; it never trusts a model's “tests passed”.
 - It cannot silently skip evidence: `src/lib/steps.ts` writes the receipt and artifacts; the report
@@ -245,7 +259,7 @@ came from a headless `tirion` invocation with a prompt file and a unique session
 around Tirion's `result-json`. This is why the project uses Tirion as its main coding tool, not a
 side integration. (The post-shift follow-up commit `b991d94`, which replaced the still-backtracking
 regex after Sonar re-flagged it, was written with the OpenCode coding assistant — it is outside the
-unattended crew run and is disclosed here and in §14.)
+unattended crew run and is disclosed here and in §13.)
 
 **SonarQube drives both ends of the loop.**
 
@@ -296,7 +310,9 @@ from SonarQube's own analysis.
   - `killtest8` (base `e19bdea`): SIGKILL at +21 s → `orphan_stop` at +26 s → `recover_wait` ×7 →
     indeterminate run failed → attempt 2 → `tirion_unwind` of a commit Tirion made itself →
     one-commit branch → PR #5 → `check` 7/7 and `verify` pass; local `main` stayed on the pinned
-    base. PR #5's branch and PR were cleaned up after the rehearsal.
+    base. PR #5's branch and PR were cleaned up after the rehearsal. The original
+    [event log](docs/evidence/recovery-real-model.jsonl) and [kill timestamp](docs/evidence/recovery-kill-time.txt)
+    are saved separately from the eight-hour shift evidence.
 - **What the rehearsals exposed and fixed:** free-tier Gemini 15 requests/minute 429s (added bounded
   wait/retry, `model_retry` / `tirion_retry`), a hung orphan child (5 s grace then
   `orphan_stop`), and Tirion committing on its own (`tirion_unwind` + pinned `baseSha`).
@@ -304,8 +320,9 @@ from SonarQube's own analysis.
   `step`, issue/run ids and outcomes; `runs/<night>.report.md` is generated from state, receipts
   and the live Sonar gate. Real run: `runs/2026-12-21.log`, `runs/2026-12-21.report.md`.
 
-Caveat: the final 8-hour shift itself was **not** killed mid-issue; crash recovery was proven in
-the five real-model rehearsals above (`killtest4`–`killtest8`) and in the credential-free harness.
+Caveat: the final 8-hour shift itself was **not** killed mid-issue. The real-model rehearsals
+included both failures that exposed defects and successful recoveries; the linked `killtest8` log
+shows one successful recovery. The credential-free harness exercises a different interruption point.
 
 ---
 
@@ -330,10 +347,9 @@ trusted on faith. (Post-shift follow-up `b991d94` is disclosed in §5.)
 
 - **The chore is real:** SonarQube findings accumulate continuously; triage, test writing, fixing
   and proving them is exactly the kind of bounded maintenance work teams hand to an agent.
-- **Trust is mechanical, not a feeling:** a reviewer checks the receipt in seconds (`npm run check`,
-  then `npm run verify` if they want the tests re-run) and reads the diff only if a claim fails or
-  looks interesting. The crew cannot push to `main`, cannot edit tests/CI/config/guard, and
-  refuses rather than faking a pass.
+- **Review has evidence:** a reviewer can check the receipt in seconds (`npm run check`), re-run
+  tests with `npm run verify`, and review the diff and Sonar finding before deciding whether to merge.
+  The guard detects disallowed changes; the crew opens PRs instead of merging them.
 - **Failure is visible and safe:** attempt cap 2; items that cannot pass show up under **Refused**
   in the report; daily-quota model limits are not retried (the item is refused honestly); the
   `--prompt-permission-mode fail-on-ask` prevents a stalled night; `.env`, `.omega/` and `.attest/`
@@ -341,9 +357,7 @@ trusted on faith. (Post-shift follow-up `b991d94` is disclosed in §5.)
 - **Known limits we own:** the app is a hackathon sample domain; the real backlog held one issue;
   the refactor lane is a characterization proof, not a full behavioural spec; a human still merges
   the PR; the crew's PR #6 passed its receipt and the Sonar PR gate, but Sonar kept
-  `typescript:S8786` open after merge until the post-shift follow-up `b991d94`; and the demo is
-  rendered from real captured logs/terminal output on this machine (no GUI screen recorder was
-  available), labeled by source.
+  `typescript:S8786` open after merge until the post-shift follow-up `b991d94`.
 
 ---
 
@@ -355,18 +369,18 @@ in `tools/plumbing.ts` exercises the whole stack in a throwaway copy at `/tmp/at
 
 ```bash
 npx tsx tools/plumbing.ts clean   # reproduce → fix → verify → admit → PR → check 7/7 → verify
-npx tsx tools/plumbing.ts kill    # SIGKILL mid-fix, restart, resume, one PR
+npx tsx tools/plumbing.ts kill    # SIGKILL before fix tool, restart, resume, one mock PR
 npx tsx tools/plumbing.ts cheat   # fixer edits the frozen test → verify fails → admit refuses
 ```
 
-All three modes pass. On a real repo, killing the supervisor mid-issue and restarting
+The kill harness uses mock model, Tirion and GitHub services; it checks recovery and creates one
+local mock PR. On a real repo, killing the supervisor mid-issue and restarting
 `ATTEST_SHIFT_HOURS=8 npm run night` leaves the durable run store on disk; the
 restart resumes the same Omega run after its last completed tool step. If killed inside an
 in-flight tool step, the restarted supervisor logs `orphan_stop` / `recover_wait` / `recover`,
 Omega fails that run as indeterminate, and attempt 2 uses the cached `reproduce`, restores the
 frozen test byte-for-byte (`freeze_restore`) and opens at most one PR. Evidence from the real-model
-rehearsals is summarized in §6; raw saved copies are outside the repo and not needed to run the
-harness.
+rehearsals is linked in §6; the harness does not require those logs.
 
 ---
 
@@ -415,24 +429,7 @@ through a credential helper that echoes `$GITHUB_TOKEN` from the process environ
 
 ---
 
-## 11. Demo (2:26)
-
-**Demo video (2:26)** — hosted separately; link to be added before submission. The MP4 is not
-committed to this repository.
-
-What it shows, in order: the real SonarQube backlog and untouched gate; the real
-`2026-12-21` shift log (`shift_start` → `collect` → `dispatch` → `reproduce` → `baseline` →
-`freeze` → `fix` → `verify` → `admit` → PR #6 → `shift_end`); the receipt commands `npm run check`
-→ 7/7 and `npm run verify` → `VERIFIED`; the PR #6 merge and the honest post-shift follow-up
-`b991d94` that closed the remaining Sonar finding; the pull-the-plug test (`kill -9` + restart,
-recovery log and one PR, from the real-model rehearsal evidence — labeled as such); and the
-morning report plus honest limits. It is rendered from real captured log lines and terminal
-output from this machine with a synthesized voice-over, with sources named on screen; nothing is
-staged or invented.
-
----
-
-## 12. Repository map
+## 11. Repository map
 
 | Path | Role |
 |---|---|
@@ -456,7 +453,7 @@ staged or invented.
 
 ---
 
-## 13. Hackathon rules → where each is satisfied
+## 12. Hackathon rules → where each is satisfied
 
 | Rule | Where / evidence |
 |---|---|
@@ -466,7 +463,6 @@ staged or invented.
 | **04 · Public, license, README, no secrets** | Public repo, MIT `LICENSE`, this README, `.env.example`, `.gitignore` covers `.env`, `.omega/`, `.attest/*` except receipts; no secrets committed |
 | **05 · Gate passes on `main`** | Default SonarQube Cloud "Sonar way" gate untouched; CI scans `main` and PRs with `sonar.qualitygate.wait=true`; final `main` (`b991d94`) gate `OK`, **0** open issues, CI run `50820051177` green; gate status in report |
 | **06 · ≥6 hours unattended in a row** | Real shift: `11:21:50` → `19:21:51` IST = **8.00 h**, no human input, machine-written append-only `runs/2026-12-21.log` (**299** lines; 240 `watch` + 48 `collect`), report generated by the crew |
-| **07 · Demo ≤3 min** | 2:26 demo (hosted separately; link to be added before submission) — shows Tirion, the running crew, pull-the-plug recovery and receipt verification |
 | **08 · No employer code/data/secrets** | Everything written for this project; self-contained sample invoicing domain; no employer code/secrets |
 | **09 · Nothing faked** | Real SonarQube finding on real app code (`typescript:S8786` at `app/src/invoice.ts:152`), real PR #6, machine-written log/receipt/report, post-shift follow-up `b991d94` disclosed; one-item sample backlog stated honestly |
 
@@ -478,11 +474,10 @@ staged or invented.
 | **Omega (25)** | Clear role hand-offs through five tools; durable run store with AES-256-GCM; checkpoint resume and attempt-2 artifact reuse; real `kill -9` rehearsals (`killtest4`–`killtest8`); readable JSONL log + 8 h real shift |
 | **Tools together (20)** | SonarQube finds + gates; Tirion writes; Omega orchestrates + persists; receipt binds them; `admit` refuses anything the guard/verifier cannot prove; default gate untouched and green; follow-up closed the rule Sonar re-flagged |
 | **Would a real team leave it running? (20)** | Receipts checked in two commands; hard guard/allowlist/leak constraints; attempt cap 2; refusal path rehearsed (`plumbing.ts cheat`); honest limits in §4/§8 (including the Sonar re-flag and follow-up); secrets kept out of git |
-| **Demo (10)** | 2:26 demo (hosted separately; link to be added) — ≤3:00, real evidence, pull-the-plug test shown, sources labeled |
 
 ---
 
-## 14. AI tools used
+## 13. AI tools used
 
 - **Tirion 0.3.0** — headless code writer for every test and fix the crew produces; the main coding
   tool of the running system.
@@ -493,7 +488,9 @@ staged or invented.
 - **OpenCode coding assistant** — used during the hackathon to scaffold the repo, crew, guard,
   docs and tests, and for the post-shift follow-up fix `b991d94`; it is not part of the running
   system.
+- **Codex** — added the Sonar finding-status check, report changes, tests and documentation after
+  the recorded shift; it is not part of the running system.
 
-## 15. License
+## 14. License
 
 MIT — see [`LICENSE`](LICENSE).

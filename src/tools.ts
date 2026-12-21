@@ -110,6 +110,7 @@ export const crewTools = [
         leak: { literals: frozen?.literals ?? 0, violations: v.leak.violations },
         patch: await patchSummary(),
         checks: v.checks,
+        sonarFinding: { verdict: "unverified", reason: "The original finding has not yet been confirmed fixed on main; the quality gate alone is not proof." },
         night,
         createdAt: new Date().toISOString(),
       };

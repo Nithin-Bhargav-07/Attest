@@ -9,6 +9,7 @@
     "doctor": "bash scripts/cli.sh doctor",
     "check": "bash scripts/cli.sh check",
     "verify": "bash scripts/cli.sh verify",
+    "finding": "bash scripts/cli.sh finding",
     "typecheck": "tsc --noEmit",
     "test": "bash scripts/test.sh",
     "test:coverage": "bash scripts/coverage.sh"

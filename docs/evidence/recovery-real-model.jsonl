@@ -1,0 +1,34 @@
+{"ts":"2026-12-21T05:15:45.350Z","step":"shift_start","shiftHours":0.03,"startedAt":"2026-12-21T05:15:45.306Z","base":"e19bdeaf4766","resumed":false,"pid":20118,"model":"gemini-3.5-flash-lite"}
+{"ts":"2026-12-21T05:15:46.006Z","step":"collect","added":1,"total":1,"open":1}
+{"ts":"2026-12-21T05:15:46.051Z","step":"dispatch","issue":"AaKSTWoZgDY9FuzkdFj5","rule":"typescript:S8786","lane":"refactor","attempt":1,"path":"app/src/invoice.ts","line":152}
+{"ts":"2026-12-21T05:15:46.055Z","step":"submitted","run":"durable_run_0158d311-e6e4-4ab3-a701-740ef5ea1e99","issue":"AaKSTWoZgDY9FuzkdFj5"}
+{"ts":"2026-12-21T05:16:01.440Z","step":"reproduce","issue":"AaKSTWoZgDY9FuzkdFj5","lane":"refactor","ok":true,"classification":"success","wroteTest":true}
+{"ts":"2026-12-21T05:16:02.008Z","step":"baseline","issue":"AaKSTWoZgDY9FuzkdFj5","lane":"refactor","testFailed":false,"exit":0}
+{"ts":"2026-12-21T05:16:02.079Z","step":"freeze","issue":"AaKSTWoZgDY9FuzkdFj5","sha256":"661f00f4a90d","literals":11}
+{"ts":"2026-12-21T05:16:06.445Z","step":"shift_start","shiftHours":0.03,"startedAt":"2026-12-21T05:15:45.306Z","base":"e19bdeaf4766","resumed":true,"pid":20708,"model":"gemini-3.5-flash-lite"}
+{"ts":"2026-12-21T05:16:06.468Z","step":"orphan_wait","pids":["20641"],"note":"a killed supervisor left a tirion child; waiting briefly before terminating it"}
+{"ts":"2026-12-21T05:16:11.630Z","step":"orphan_stop","pids":["20641"],"signal":"SIGTERM"}
+{"ts":"2026-12-21T05:16:12.179Z","step":"recover_wait","runs":[{"id":"durable_run_0158d311-e6e4-4ab3-a701-740ef5ea1e99","status":"running"}],"staleAfterMs":30000}
+{"ts":"2026-12-21T05:16:15.229Z","step":"recover_wait","runs":[{"id":"durable_run_0158d311-e6e4-4ab3-a701-740ef5ea1e99","status":"running"}],"staleAfterMs":30000}
+{"ts":"2026-12-21T05:16:18.277Z","step":"recover_wait","runs":[{"id":"durable_run_0158d311-e6e4-4ab3-a701-740ef5ea1e99","status":"running"}],"staleAfterMs":30000}
+{"ts":"2026-12-21T05:16:21.320Z","step":"recover_wait","runs":[{"id":"durable_run_0158d311-e6e4-4ab3-a701-740ef5ea1e99","status":"running"}],"staleAfterMs":30000}
+{"ts":"2026-12-21T05:16:24.369Z","step":"recover_wait","runs":[{"id":"durable_run_0158d311-e6e4-4ab3-a701-740ef5ea1e99","status":"running"}],"staleAfterMs":30000}
+{"ts":"2026-12-21T05:16:27.418Z","step":"recover_wait","runs":[{"id":"durable_run_0158d311-e6e4-4ab3-a701-740ef5ea1e99","status":"running"}],"staleAfterMs":30000}
+{"ts":"2026-12-21T05:16:30.468Z","step":"recover_wait","runs":[{"id":"durable_run_0158d311-e6e4-4ab3-a701-740ef5ea1e99","status":"running"}],"staleAfterMs":30000}
+{"ts":"2026-12-21T05:16:34.987Z","step":"recover","runs":[{"id":"durable_run_0158d311-e6e4-4ab3-a701-740ef5ea1e99","status":"running"}],"dispatched":1}
+{"ts":"2026-12-21T05:16:34.987Z","step":"run_end","run":"durable_run_0158d311-e6e4-4ab3-a701-740ef5ea1e99","status":"failed","error":"Durable tool step tool-5d92b452b5c2b16065ca96f3c89cd40e5e93be96e14258633de4bf44d403b91a-1 is started; its external effect is indeterminate, so Omega will not execute it again."}
+{"ts":"2026-12-21T05:16:35.072Z","step":"dispatch","issue":"AaKSTWoZgDY9FuzkdFj5","rule":"typescript:S8786","lane":"refactor","attempt":2,"path":"app/src/invoice.ts","line":152}
+{"ts":"2026-12-21T05:16:35.074Z","step":"submitted","run":"durable_run_b6ca3f5f-5ea3-4497-ad96-9a7b2ae90983","issue":"AaKSTWoZgDY9FuzkdFj5"}
+{"ts":"2026-12-21T05:16:35.966Z","step":"freeze_restore","issue":"AaKSTWoZgDY9FuzkdFj5","testPath":"tests/regression/AaKSTWoZgDY9FuzkdFj5.test.ts"}
+{"ts":"2026-12-21T05:16:48.199Z","step":"tirion_unwind","issue":"AaKSTWoZgDY9FuzkdFj5","phase":"fix","attempt":2,"commit":"077a744df5b7"}
+{"ts":"2026-12-21T05:16:48.226Z","step":"fix","issue":"AaKSTWoZgDY9FuzkdFj5","lane":"refactor","attempt":2,"ok":true,"classification":"success","changed":true}
+{"ts":"2026-12-21T05:16:50.590Z","step":"verify","issue":"AaKSTWoZgDY9FuzkdFj5","lane":"refactor","frozenTest":true,"suiteNoRegression":true,"noLeak":true,"diffAllowed":true,"after":{"testPassed":true,"suitePassed":true},"leak":{"literals":11,"violations":0},"guardExit":0}
+{"ts":"2026-12-21T05:17:04.506Z","step":"admit","issue":"AaKSTWoZgDY9FuzkdFj5","branch":"attest/AaKSTWoZgDY9FuzkdFj5","pr":5,"url":"https://github.com/Nithin-Bhargav-07/Attest/pull/5"}
+{"ts":"2026-12-21T05:17:05.889Z","step":"run_end","run":"durable_run_b6ca3f5f-5ea3-4497-ad96-9a7b2ae90983","issue":"AaKSTWoZgDY9FuzkdFj5","status":"succeeded","error":""}
+{"ts":"2026-12-21T05:17:05.925Z","step":"watch","elapsedH":0.02,"queueWaiting":0,"note":"no dispatchable work; sleeping"}
+{"ts":"2026-12-21T05:17:10.930Z","step":"watch","elapsedH":0.02,"queueWaiting":0,"note":"no dispatchable work; sleeping"}
+{"ts":"2026-12-21T05:17:15.936Z","step":"watch","elapsedH":0.03,"queueWaiting":0,"note":"no dispatchable work; sleeping"}
+{"ts":"2026-12-21T05:17:20.940Z","step":"watch","elapsedH":0.03,"queueWaiting":0,"note":"no dispatchable work; sleeping"}
+{"ts":"2026-12-21T05:17:25.945Z","step":"watch","elapsedH":0.03,"queueWaiting":0,"note":"no dispatchable work; sleeping"}
+{"ts":"2026-12-21T05:17:30.951Z","step":"watch","elapsedH":0.03,"queueWaiting":0,"note":"no dispatchable work; sleeping"}
+{"ts":"2026-12-21T05:17:33.780Z","step":"shift_end","elapsedH":0.03,"report":"/Users/gadda/Downloads/night-shift/runs/killrehearsal.report.md"}

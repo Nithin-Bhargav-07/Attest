@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { RECEIPT_DIR, ROOT, readJson } from "./lib/paths.js";
-import { ruleExists, gateStatus, listIssues, projectKey } from "./lib/sonar.js";
+import { findingStatus, ruleExists, gateStatus, listIssues, projectKey } from "./lib/sonar.js";
 import { run } from "./lib/exec.js";
 
 function loadEnv(): void {
@@ -168,7 +168,13 @@ loadEnv();
 if (cmd === "doctor") process.exit(await doctor());
 else if (cmd === "check") process.exit(check(arg));
 else if (cmd === "verify") process.exit(await verify(arg));
+else if (cmd === "finding") {
+  if (!arg) { console.error("usage: attest finding <issue-key>"); process.exit(2); }
+  const result = await findingStatus(arg, "main");
+  console.log(JSON.stringify(result, null, 2));
+  process.exit(result.verdict === "fixed" ? 0 : 1);
+}
 else {
-  console.log("usage: attest <doctor|check|verify> [issue-key]");
+  console.log("usage: attest <doctor|check|verify|finding> [issue-key]");
   process.exit(cmd === "help" ? 0 : 2);
 }

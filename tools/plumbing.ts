@@ -2,7 +2,7 @@
  * Plumbing rehearsal — NOT part of the submission's evidence.
  *
  * Drives the real crew (Omega durable run -> tool loop -> Tirion subprocess -> diff guard -> git ->
- * GitHub API) in a throwaway copy of the repo at /tmp/attest-plumb, with:
+ * GitHub API) in a uniquely named temporary copy of the repo, with:
  *   - a scripted OpenAI-compatible mock server standing in for Gemini,
  *   - a fake `tirion` on PATH that writes a failing test and then the fix,
  *   - a local bare git repo as `origin`,
@@ -14,11 +14,12 @@
  */
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const REAL = resolve(import.meta.dirname, "..");
-const TMP = "/tmp/attest-plumb";
+const TMP = mkdtempSync(join(tmpdir(), "attest-plumb-"));
 const REPO = join(TMP, "repo");
 const ORIGIN = join(TMP, "origin.git");
 const FAKEBIN = join(TMP, "fakebin");
@@ -37,7 +38,6 @@ function sh(cmd: string, args: string[], cwd: string, env: NodeJS.ProcessEnv = {
 }
 
 function buildCopy(): void {
-  rmSync(TMP, { recursive: true, force: true });
   mkdirSync(REPO, { recursive: true });
   mkdirSync(FAKEBIN, { recursive: true });
   for (const item of ["app", "src", "guard", "scripts", "tests", "package.json", "package-lock.json", "tsconfig.json", "rules.json", "omega.agent.json", ".gitignore", "LICENSE"]) {
@@ -236,6 +236,9 @@ async function main(): Promise<void> {
     GITHUB_API_URL: mock.url,
     GITHUB_REPO: "o/r",
     GITHUB_TOKEN: "test-token",
+    SONAR_HOST_URL: mock.url,
+    SONAR_PROJECT_KEY: "plumbing-project",
+    SONAR_TOKEN: "test-token",
     MODEL_NAME: "scripted",
     GEMINI_API_KEY: "test-key",
     MODEL_BASE_URL: `${mock.url}/openai`,
@@ -255,11 +258,15 @@ async function main(): Promise<void> {
     child.stdout.on("data", (b) => (out1 += b));
     child.stderr.on("data", (b) => (out1 += b));
     const exited = new Promise<number>((r) => child.on("close", (code) => r(code ?? -1)));
-    await fixSeen;
+    await Promise.race([
+      fixSeen,
+      exited.then((code) => { throw new Error(`crew exited before fix request (${code}): ${out1.slice(-1000)}`); }),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timed out waiting for fix request")), 60_000).unref()),
+    ]);
     await new Promise((r) => setTimeout(r, 1200));
     child.kill("SIGKILL");
     const code1 = await exited;
-    console.log(`--- killed first supervisor (exit ${code1}) while the fix model call was in flight ---`);
+    console.log(`--- killed first supervisor (exit ${code1}) while the model was choosing the fix tool ---`);
     const storeAfterKill = existsSync(join(REPO, ".omega", "runs-plumbing.json.encrypted")) ? "present" : "missing";
     console.log(`--- durable run store after kill: ${storeAfterKill} ---`);
     writeFileSync(join(TMP, "crew1.out"), out1);
@@ -291,11 +298,23 @@ async function main(): Promise<void> {
   console.log((await sh("git", ["--git-dir", ORIGIN, "show", `attest/${KEY}:.attest/receipts/${KEY}.json`], TMP)).out);
 
   // Check the receipt the way a reviewer would: checkout the branch and run check + verify.
-  await sh("git", ["checkout", "-qf", `attest/${KEY}`], REPO, gitEnv);
+  const checkout = await sh("git", ["checkout", "-qf", `attest/${KEY}`], REPO, gitEnv);
   console.log("--- npm run check (on PR branch) ---");
-  console.log((await sh("npm", ["run", "check"], REPO, env)).out);
+  const check = await sh("npm", ["run", "check"], REPO, env);
+  console.log(check.out);
   console.log("--- npm run verify (on PR branch) ---");
-  console.log((await sh("npm", ["run", "verify"], REPO, env)).out);
+  const verification = await sh("npm", ["run", "verify"], REPO, env);
+  console.log(verification.out);
+  if (MODE !== "cheat" && (crew.code !== 0 || state.queue[0]?.status !== "admitted" || mock.pulls.length !== 1 || checkout.code !== 0 || check.code !== 0 || verification.code !== 0)) {
+    throw new Error(`rehearsal failed; inspect ${TMP}`);
+  }
+  if (MODE === "kill") {
+    const events = readFileSync(logPath, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    if (!events.some((e) => e.step === "recover") || events.filter((e) => e.step === "reproduce").length !== 1 || events.filter((e) => e.step === "admit").length !== 1) {
+      throw new Error(`recovery evidence incomplete; inspect ${TMP}`);
+    }
+  }
+  console.log(`Rehearsal artifacts: ${TMP}`);
 }
 
 main().catch((e) => {

@@ -17,6 +17,7 @@ export interface Receipt {
   leak: { literals: number; violations: number };
   patch: { files: string[]; sha256: string };
   checks: { frozenTest: boolean; suiteNoRegression: boolean; noLeak: boolean; diffAllowed: boolean };
+  sonarFinding?: { verdict: "unverified"; reason: string };
   night: string;
   createdAt: string;
 }
@@ -366,6 +367,7 @@ export async function admit(item: QueueItem, receipt: Receipt, night: string): P
       `| full test suite passes | ${receipt.checks.suiteNoRegression && receipt.after.suitePassed ? "yes" : "no"} |`,
       `| no frozen literal leaked into source | ${receipt.checks.noLeak ? "yes" : "no"} (${receipt.leak.literals} literals scanned) |`,
       `| diff inside allowlist | ${receipt.checks.diffAllowed ? "yes" : "no"} |`,
+      `| original Sonar finding resolved | unverified — check its status on main after analysis |`,
       "",
       `Receipt: \`.attest/receipts/${safeKey(item.key)}.json\`. From the repo root:`,
       "",
@@ -374,7 +376,7 @@ export async function admit(item: QueueItem, receipt: Receipt, night: string): P
       "npm run check                        # seconds: re-hashes the frozen test and audits every receipt",
       "```",
       "",
-      "The test was written and frozen before the fix. The diff guard blocks edits to tests, CI and config, and blocks hardcoding literals that appear in the frozen test.",
+      "The test was written and frozen before the fix. The guard checks allowed paths and detects matching frozen-test literals; it cannot prove the absence of hardcoding. A passing quality gate does not prove the original finding is fixed.",
     ].join("\n"),
   });
   const result = { number: pr.number, url: pr.url };
