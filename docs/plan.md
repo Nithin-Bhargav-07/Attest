@@ -12,8 +12,8 @@ Product design lives in `idea.md`. Tool facts live in `TOOLS.md`. Architecture l
 > continuous hours and PR #6 was admitted during it. Morning work was done the same evening:
 > PR #6 merged as `0959fff`, but Sonar kept `typescript:S8786` open on that scan, so follow-up
 > commit `b991d94` replaced the regex with deterministic parsing and closed the issue (0 open,
-> gate OK, CI green). Demo (`docs/demo.mp4`, 2:26), evidence commit and README are prepared Dec 21;
-> Dec 22–23 remain buffer before the 23:59 IST deadline. Everything in `idea.md` §limits that is
+> gate OK, CI green). Demo (2:26, kept outside the repo; link to be added), evidence commit and
+> README are prepared Dec 21; Dec 22–23 remain buffer before the 23:59 IST deadline. Everything in `idea.md` §limits that is
 > not in `README.md` (mutation testing, claim-check, replay mode, dashboards) is cut.
 
 ## 1. Pass/fail rules (as published)
@@ -76,7 +76,7 @@ external failure and only to fix what the log shows was broken.
 4. In the morning: read `runs/2026-12-21.log` and `runs/2026-12-21.report.md`; the report is
    generated from `.attest/state/2026-12-21.json`, receipts and the Sonar gate.
 
-## 5. Demo (≤3:00) — built: `docs/demo.mp4` (2:26)
+## 5. Demo (≤3:00) — built: 2:26, kept outside the repo (link to be added)
 
 | Time | Beat in the rendered video |
 |---|---|
@@ -105,7 +105,7 @@ and the live crew is one process so `kill -9` is unambiguous.
 - [x] Real PR opened by the crew with a receipt under `.attest/receipts/`, merged to `main` (PR #6, `0959fff`)
 - [x] `npm run check` prints 7/7; `npm run verify` re-runs green from a clean clone
 - [x] `.env` never committed; `.env.example` present; no secrets in git history or `.git/config`
-- [x] Demo ≤3:00 built and committed (`docs/demo.mp4`, 2:26)
+- [x] Demo ≤3:00 built from real evidence (2:26, kept outside repo; link to be added — MP4 not committed)
 - [ ] Submission form completed with repo URL, Sonar link, log/report paths and demo link (before Dec 23 23:59 IST)
 
 ## 7. Prep status (Dec 21, ~19:55 IST)
@@ -154,7 +154,7 @@ Done:
       → Sonar kept `typescript:S8786` open on the merge commit → follow-up `b991d94` replaced the
       backtracking regex with deterministic parsing → `main` CI `50820051177` green, gate OK,
       issue `CLOSED / FIXED`, 0 open; night log/report force-added to `main`
-- [x] Demo ≤3:00 built from real evidence and committed (`docs/demo.mp4`, 2:26)
+- [x] Demo ≤3:00 built from real evidence (2:26, kept outside repo; link to be added — MP4 not committed)
 - [ ] Submission form completed and link submitted (before Dec 23 23:59 IST)
 
 Sign-off (Dec 21): `tirion config` roles point at `attest-gemini` (`gemini-3.5-flash-lite`; the
