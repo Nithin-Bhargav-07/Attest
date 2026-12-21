@@ -149,13 +149,21 @@ export function renderInvoice(invoice: Invoice): string {
 
 /** Parse a "2 x Widget @ 1,299.50" quick-entry line. */
 export function parseQuickLine(text: string, currency: Currency): OrderLine {
-  const m = /^\s*(\d+)\s*[x×]\s*([^@\n]+?)\s*@\s*(.+?)\s*$/.exec(text);
-  if (!m) throw new Error(`cannot parse line: ${text}`);
+  // Parse deterministically instead of one backtracking regex (SonarQube typescript:S8786).
+  const at = text.indexOf("@");
+  const separator = at === -1 ? -1 : text.slice(0, at).search(/[x×]/);
+  if (at === -1 || separator < 1) throw new Error(`cannot parse line: ${text}`);
+  const quantityText = text.slice(0, separator).trim();
+  const description = text.slice(separator + 1, at).trim();
+  const priceText = text.slice(at + 1).trim();
+  if (!/^\d+$/.test(quantityText) || !description || !priceText) {
+    throw new Error(`cannot parse line: ${text}`);
+  }
   return {
-    sku: `Q-${m[2]!.trim().slice(0, 8).toUpperCase().replace(/\s+/g, "-")}`,
-    description: m[2]!.trim(),
-    quantity: Number(m[1]),
-    unitPrice: parseAmount(m[3]!, currency),
+    sku: `Q-${description.slice(0, 8).toUpperCase().replace(/\s+/g, "-")}`,
+    description,
+    quantity: Number(quantityText),
+    unitPrice: parseAmount(priceText, currency),
   };
 }
 

@@ -80,6 +80,17 @@ test("parseQuickLine and renderInvoice round-trip readable text", () => {
   assert.match(text, /INVOICE ORD-1001/);
 });
 
+test("parseQuickLine handles whitespace, multiplication sign and rejects malformed lines", () => {
+  const line = parseQuickLine("  4 ×  Long Widget Name @ 1,299.50  ", "INR");
+  assert.equal(line.quantity, 4);
+  assert.equal(line.description, "Long Widget Name");
+  assert.equal(line.sku, "Q-LONG-WID");
+  assert.equal(line.unitPrice, 129950);
+  for (const bad of ["2 x Widget", "2 Widget @ 10", "two x Widget @ 10", "2 x @ 10", "2 x Widget @ "]) {
+    assert.throws(() => parseQuickLine(bad, "INR"));
+  }
+});
+
 test("validateOrder collects every problem instead of throwing", () => {
   const problems = validateOrder({ ...order, id: "", placedOn: "20-12-2026", shipping: -1 });
   assert.ok(problems.length >= 3);
