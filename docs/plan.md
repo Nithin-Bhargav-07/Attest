@@ -100,8 +100,10 @@ Done:
 - [x] Real Sonar backlog on `main`: 1 open issue `AaKSTWoZgDY9FuzkdFj5` (`typescript:S8786`,
       super-linear regex, `app/src/invoice.ts:152`); default "Sonar way" gate OK on the current
       `main` (`e19bdea`); CI run `50733848040` success; no rehearsal PRs/branches remain
-- [x] Real-model rehearsals (all rehearsal PRs closed, branches deleted, artifacts cleaned; saved
-      evidence is outside the repo at `~/Downloads/attest-demo-evidence/` and is not submission evidence):
+- [x] Real-model rehearsals (all rehearsal PRs closed, branches deleted, artifacts cleaned; the
+      successful `killtest8` recovery evidence is saved in `docs/evidence/`, separate from the
+      eight-hour shift evidence `runs/2026-12-21.*`; full rehearsal artifacts remain outside the repo at
+      `~/Downloads/attest-demo-evidence/`):
   - first real end-to-end runs with Gemini 3.5 Flash-Lite: Tirion wrote test, fixed, verified 7/7,
     PR CI green including the Sonar gate (new coverage 100%)
   - `killtest4`: SIGKILL inside the fix tool's Tirion call → orphan wait → `recover_wait` ×8 →
