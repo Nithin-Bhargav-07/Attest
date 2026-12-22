@@ -46,11 +46,12 @@ Product design lives in `idea.md`. Tool facts live in `TOOLS.md`. Architecture l
 | When | What | Gate |
 |---|---|---|
 | **Dec 20, 11:00–20:00** | Repo, guard, crew, tools, sample app + unit tests, plumbing harness (clean/kill/cheat), CI workflow, coverage, credentials, SonarQube Cloud project, first real scan, first real end-to-end rehearsal | `tsc` clean · tests pass · guard 10/10 · plumbing 3 modes pass · `npm run doctor` ok · CI + gate green on `main` |
-| **Dec 21, 00:00–11:00** | Real `kill -9` rehearsals and hardening (`killtest4`–`killtest8`): attempt-2 recovery, free-tier 429 backoff (`src/lib/retry.ts`, `model_retry`, `tirion_retry`), stuck-orphan termination (`orphan_stop`), pinned `baseSha`, Tirion commit unwind (`tirion_unwind`) | `tsc` clean · 23/23 unit tests · guard 10/10 · plumbing 3 modes pass · `main` CI + gate green |
+| **Dec 21, 00:00–11:00** | Real `kill -9` rehearsals and hardening (`killtest4`–`killtest8`): attempt-2 recovery, free-tier 429 backoff (`src/lib/retry.ts`, `model_retry`, `tirion_retry`), stuck-orphan termination (`orphan_stop`), pinned `baseSha`, Tirion commit unwind (`tirion_unwind`) | `tsc` clean · unit tests pass · guard 10/10 · plumbing 3 modes pass · `main` CI + gate green |
 | **Dec 21, daytime** | Docs updated to verified facts; clean tree at `main`; `npm run doctor`; close desktop agents; keep machine awake | doctor ok; 0 open rehearsal PRs or branches; clean worktree |
 | **Dec 21, 11:21:50 → 19:21:51** | **Real shift (actual):** `ATTEST_SHIFT_HOURS=8` launched detached with `nohup` (launchd was blocked by macOS TCC on `~/Downloads`); stdout/stderr redirected **outside** the repo (`~/Downloads/attest-demo-evidence/real-night/crew.out`). No prompts answered, no messages to the crew, no commits during the shift | `runs/2026-12-21.log` = 299 lines, 8.00 h continuous (240 `watch`, 48 `collect`), 0 refused, 0 retries; PR #6 admitted |
 | **Dec 21, 19:40–19:55** | Post-shift: verify log/report; `npm run check` (7/7) + `npm run verify -- AaKSTWoZgDY9FuzkdFj5` (`VERIFIED`); merge PR #6 (`0959fff`; CI `50818915682` green, gate OK). Sonar kept `typescript:S8786` OPEN on `0959fff`; follow-up `b991d94` replaced the backtracking regex with deterministic parsing + unit tests; CI `50820051177` green, gate OK, issue `CLOSED / FIXED`, 0 open. README rewritten, log/report force-added | `main` CI green · gate OK · 0 open issues · receipt 7/7 |
-| **Dec 22–23** | Buffer / submission before Dec 23 23:59 IST; no new features | submitted before deadline |
+| **Dec 21, 20:42–21:20** | Post-shift follow-ups: finding-status check + evidence commit `fb6cc17` (CI `50831235978` green); demo rebuilt to 2:58 adding the real exported Tirion session replay and the live `plumbing.ts kill` run (mock services labeled); demo stays outside the repo, link to be added | `npm test` 27/27 · demo ≤3:00 · `main` CI green · gate OK |
+| **Dec 22–23** | Buffer / submission before Dec 23 23:59 IST; no new features (upload demo, add link, submit form) | submitted before deadline |
 
 The real ≥6 h shift ran Dec 21 11:21:50 → 19:21:51 IST (8.00 h). The only backup is a Dec 22→23
 night (~05:00 finish, ~19 h before the deadline), used only if the Dec 21 shift is invalidated by an
@@ -79,6 +80,8 @@ external failure and only to fix what the log shows was broken.
 - [x] Real PR opened by the crew with a receipt under `.attest/receipts/`, merged to `main` (PR #6, `0959fff`)
 - [x] `npm run check` prints 7/7; `npm run verify` re-runs green from a clean clone
 - [x] `.env` never committed; `.env.example` present; no secrets in git history or `.git/config`
+- [x] Demo built (2:58) from real evidence, kept outside the repo; link to be added before submission
+- [ ] Submission form completed with repo URL, Sonar link, log/report paths and demo link (before Dec 23 23:59 IST)
 
 ## 7. Prep status (Dec 21, ~19:55 IST)
 
@@ -86,7 +89,7 @@ Done:
 
 - [x] Node 22.24.0 at `/opt/homebrew/opt/node@22/bin`; Omega 1.3.0; Tirion 0.3.0.977
 - [x] Guard implemented and tested (10/10 cases)
-- [x] Sample invoicing app + 24 unit tests (21 app tests + 3 retry tests) + 2 frozen regression tests = 26 tests, ~99% line coverage, lcov produced
+- [x] Sample invoicing app + 25 unit tests (21 app tests + 3 retry tests + 1 Sonar finding-status test) + 2 frozen regression tests = 27 tests, ~99% line coverage, lcov produced
 - [x] Crew: supervisor, Omega durable runs, 5 tools, Tirion headless wrapper, 2 lanes, receipts,
       pinned base, commit unwind, orphan termination, per-minute rate-limit retry
 - [x] CI workflow + `sonar-project.properties` (org `nithin-bhargav-07`, project `Nithin-Bhargav-07_Attest`)

@@ -11,7 +11,7 @@ run, and **refuses to open a pull request its own receipt would reject**.
 | **Shift** | `11:21:50` → `19:21:51` IST · **8.00 h unattended**, no human input |
 | **SonarQube backlog** | 1 real open issue (`AaKSTWoZgDY9FuzkdFj5`, `typescript:S8786`, `app/src/invoice.ts:152`) |
 | **Outcome** | 1 admitted PR ([#6](https://github.com/Nithin-Bhargav-07/Attest/pull/6), merged `0959fff`) · 0 refused · post-shift follow-up `b991d94` closed the remaining Sonar finding · **0 open SonarQube issues** on `main` |
-| **Gate** | SonarQube Cloud **"Sonar way"** (untouched) · `main` gate **OK** · CI run `50820051177` green on final `main` (`b991d94`; merge commit run `50818915682` green too) |
+| **Gate** | SonarQube Cloud **"Sonar way"** (untouched) · `main` gate **OK** · **0 open issues** · CI green on `b991d94` (run `50820051177`), merge commit `0959fff` (run `50818915682`) and every docs commit since (e.g. `fb6cc17`, run `50831235978`) |
 | **Receipt** | `npm run check` → 7/7 checks · `npm run verify -- AaKSTWoZgDY9FuzkdFj5` → `VERIFIED` |
 | **Evidence** | [`runs/2026-12-21.log`](runs/2026-12-21.log) (299 append-only machine-written lines) · [`runs/2026-12-21.report.md`](runs/2026-12-21.report.md) |
 
@@ -259,7 +259,7 @@ came from a headless `tirion` invocation with a prompt file and a unique session
 around Tirion's `result-json`. This is why the project uses Tirion as its main coding tool, not a
 side integration. (The post-shift follow-up commit `b991d94`, which replaced the still-backtracking
 regex after Sonar re-flagged it, was written with the OpenCode coding assistant — it is outside the
-unattended crew run and is disclosed here and in §13.)
+unattended crew run and is disclosed here and in §14.)
 
 **SonarQube drives both ends of the loop.**
 
@@ -277,8 +277,8 @@ unattended crew run and is disclosed here and in §13.)
 
 **"Real code, not a nearly empty repo":** `app/src` is 494 lines of non-trivial TypeScript
 (money with minor-unit currencies, date/ISO handling, discount rules, invoice calculation and
-rendering), covered by 21 app unit tests plus 3 rate-limit retry tests (24 unit tests), plus 2
-frozen regression tests — 26 tests total. At the first real SonarQube scan `app/src` had 486 lines
+rendering), covered by 21 app unit tests, 3 rate-limit retry tests and 1 Sonar finding-status test
+(25 unit tests), plus 2 frozen regression tests — 27 tests total. At the first real SonarQube scan `app/src` had 486 lines
 and showed 94.3% coverage, 0% duplicated lines, 395 ncloc and the real `typescript:S8786` finding;
 PR #6's new code coverage is 100%. The sample domain was built during the hackathon (allowed by
 the prompt: it doesn't need to be production code) and **no defect was seeded** — the finding came
@@ -361,7 +361,7 @@ trusted on faith. (Post-shift follow-up `b991d94` is disclosed in §5.)
 
 ---
 
-## 9. Pull-the-plug test (run it yourself in ~40 seconds, no credentials)
+## 9. Pull-the-plug test (run it yourself in ~1 minute, no credentials)
 
 The crew is one plain Node process (`node --import tsx src/crew.ts`). The credential-free harness
 in `tools/plumbing.ts` exercises the whole stack in a throwaway copy at `/tmp/attest-plumb`
@@ -405,7 +405,7 @@ tirion auth set google           # Tirion's own credential store, separate from 
 #   utility = "attest-gemini"
 # (in ~/.tirion/config/user-settings.toml; gemini-2.5-* returned 404 for new users on this key)
 npm run doctor                   # Node, tools, credentials, all 7 rule keys via /api/rules/show, Sonar API, gate
-npm test                         # 26/26 tests (24 unit + 2 frozen regression)
+npm test                         # 27/27 tests (25 unit + 2 frozen regression)
 npm run test:coverage            # + coverage/lcov.info for Sonar
 npm run check                    # audit all merged receipts (seconds)
 npm run verify -- <issue-key>    # re-run a receipt's frozen test + full suite (minutes)
@@ -421,7 +421,8 @@ force-added with the morning report after the shift).
 the crew and Tirion children. Per-minute 429s are waited out with bounded backoff (2/5/15/30/60 s,
 capped at 65 s, up to 5 retries) in both the crew provider fetch (`model_retry`) and the Tirion
 wrapper (`tirion_retry`); a daily quota is not retried. The detection/wait helpers live in
-`src/lib/retry.ts` with unit tests. The final shift log shows `zero `model_retry` and zero `tirion_retry` events (the free-tier limit was not hit during this shift)`.
+`src/lib/retry.ts` with unit tests. In the real shift log there are zero `model_retry` and zero
+`tirion_retry` events (the free-tier limit was not hit during this shift).
 
 The SonarQube Cloud token is an Actions secret (`SONAR_TOKEN`); the crew pushes branches with git
 through a credential helper that echoes `$GITHUB_TOKEN` from the process environment at push time
@@ -429,13 +430,36 @@ through a credential helper that echoes `$GITHUB_TOKEN` from the process environ
 
 ---
 
-## 11. Repository map
+## 11. Demo (2:58)
+
+**Demo video (2:58)** — hosted separately; link to be added before submission. The MP4 is not
+committed to this repository.
+
+What it shows, in order: the real SonarQube backlog and untouched gate; the real
+`2026-12-21` shift log (`shift_start` → `collect` → `dispatch` → `reproduce` → `baseline` →
+`freeze` → `fix` → `verify` → `admit` → PR #6 → `shift_end`); the real exported **Tirion session**
+`sess_b6917edd93bb7d84` from that shift (task prompt, answer, files ledger, 5/5 work log) replayed
+from Tirion's own HTML export in headless Chromium; the receipt commands `npm run check` → 7/7 and
+`npm run verify` → `VERIFIED`; the PR #6 merge and the honest post-shift follow-up `b991d94` that
+closed the remaining Sonar finding; the pull-the-plug rehearsal with real Gemini (`killtest8`,
+PR #5 closed, labeled as a rehearsal); a live run of `node --import tsx tools/plumbing.ts kill`
+with mock model/GitHub on a temporary copy (clearly labeled), showing the SIGKILL, restart, stale
+wait, resumed durable run, one mock PR, `check` 7/7 and `verify`; and reproduce instructions plus
+honest limits.
+
+There is no GUI screen recorder on this machine: the video is rendered from real captured terminal
+output, log lines, receipts and the real exported Tirion session HTML, with a synthesized
+voice-over, and every scene names its source. Nothing is staged or re-enacted.
+
+---
+
+## 12. Repository map
 
 | Path | Role |
 |---|---|
 | `app/src/{money,dates,discounts,invoice}.ts` | 494-line sample invoicing domain — the code SonarQube scans and the crew edits |
-| `tests/unit/*.test.ts` | 21 app unit tests + 3 rate-limit retry tests = 24 unit tests |
-| `tests/regression/AaKSTWoZgDY9FuzkdFj5.test.ts` | Frozen characterization test written by Tirion in the real run (2 tests; 26 tests total) |
+| `tests/unit/*.test.ts` | 21 app unit tests + 3 rate-limit retry tests + 1 Sonar finding-status test = 25 unit tests |
+| `tests/regression/AaKSTWoZgDY9FuzkdFj5.test.ts` | Frozen characterization test written by Tirion in the real run (2 tests; 27 tests total) |
 | `.attest/receipts/AaKSTWoZgDY9FuzkdFj5.json` | Receipt that travelled with PR #6 / merged to `main` |
 | `src/crew.ts` | Supervisor: shift clock, Sonar queue, Omega durable runs, recovery, report |
 | `src/tools.ts` | Five Omega tools (`reproduce_and_freeze`, `fix`, `verify`, `admit`, `escalate`) |
@@ -449,11 +473,12 @@ through a credential helper that echoes `$GITHUB_TOKEN` from the process environ
 | `tools/plumbing.ts` | Credential-free clean / kill / cheat harness |
 | `.github/workflows/sonar.yml` · `sonar-project.properties` | CI: typecheck, tests + lcov, SonarQube scan with `qualitygate.wait=true`, `check`, `verify` |
 | `runs/2026-12-21.log` · `runs/2026-12-21.report.md` · `.json` | Real shift log (299 lines) and morning report |
+| `docs/evidence/` | Real-model rehearsal evidence (`killtest8` event log + kill timestamp) |
 | `docs/` | `idea.md`, `architecture.md`, `TOOLS.md` (verified facts), `plan.md` (execution log) |
 
 ---
 
-## 12. Hackathon rules → where each is satisfied
+## 13. Hackathon rules → where each is satisfied
 
 | Rule | Where / evidence |
 |---|---|
@@ -461,8 +486,9 @@ through a credential helper that echoes `$GITHUB_TOKEN` from the process environ
 | **02 · During hackathon** | Repo initialised Dec 20, 2026; code, agents and SonarQube Cloud project all created inside the Dec 17–23 window |
 | **03 · Tirion + Omega** | Every code-writing step of the crew comes from headless Tirion (`src/lib/tirion.ts`), including PR #6; the post-shift follow-up `b991d94` is disclosed in §5; each issue is an Omega durable run (`DurableRunController` / `DurableRunWorker` / `FileDurableRunStore`, `@future-agi/omega-core` 1.3.0) |
 | **04 · Public, license, README, no secrets** | Public repo, MIT `LICENSE`, this README, `.env.example`, `.gitignore` covers `.env`, `.omega/`, `.attest/*` except receipts; no secrets committed |
-| **05 · Gate passes on `main`** | Default SonarQube Cloud "Sonar way" gate untouched; CI scans `main` and PRs with `sonar.qualitygate.wait=true`; final `main` (`b991d94`) gate `OK`, **0** open issues, CI run `50820051177` green; gate status in report |
+| **05 · Gate passes on `main`** | Default SonarQube Cloud "Sonar way" gate untouched; CI scans `main` and PRs with `sonar.qualitygate.wait=true`; `main` gate `OK`, **0** open issues, CI green on `b991d94` (run `50820051177`) and every docs commit since (e.g. `fb6cc17`, run `50831235978`); gate status in report |
 | **06 · ≥6 hours unattended in a row** | Real shift: `11:21:50` → `19:21:51` IST = **8.00 h**, no human input, machine-written append-only `runs/2026-12-21.log` (**299** lines; 240 `watch` + 48 `collect`), report generated by the crew |
+| **07 · Demo ≤3 min** | 2:58 demo (hosted separately; link to be added before submission — MP4 not committed) — shows Tirion, the real run, the pull-the-plug recovery and receipt verification |
 | **08 · No employer code/data/secrets** | Everything written for this project; self-contained sample invoicing domain; no employer code/secrets |
 | **09 · Nothing faked** | Real SonarQube finding on real app code (`typescript:S8786` at `app/src/invoice.ts:152`), real PR #6, machine-written log/receipt/report, post-shift follow-up `b991d94` disclosed; one-item sample backlog stated honestly |
 
@@ -470,14 +496,15 @@ through a credential helper that echoes `$GITHUB_TOKEN` from the process environ
 
 | Criterion (points) | Where to look |
 |---|---|
-| **Tirion + SonarQube (25)** | Every code-writing step of the crew is headless Tirion (PR #6; post-shift follow-up `b991d94` disclosed); Sonar finds the issue, enforces the unchanged gate in CI and drives the morning report; real app (494 lines, 26 tests, 94.3% first-scan coverage, 100% new-code coverage on PR #6) |
+| **Tirion + SonarQube (25)** | Every code-writing step of the crew is headless Tirion (PR #6; post-shift follow-up `b991d94` disclosed); Sonar finds the issue, enforces the unchanged gate in CI and drives the morning report; real app (494 lines, 27 tests, 94.3% first-scan coverage, 100% new-code coverage on PR #6) |
 | **Omega (25)** | Clear role hand-offs through five tools; durable run store with AES-256-GCM; checkpoint resume and attempt-2 artifact reuse; real `kill -9` rehearsals (`killtest4`–`killtest8`); readable JSONL log + 8 h real shift |
 | **Tools together (20)** | SonarQube finds + gates; Tirion writes; Omega orchestrates + persists; receipt binds them; `admit` refuses anything the guard/verifier cannot prove; default gate untouched and green; follow-up closed the rule Sonar re-flagged |
 | **Would a real team leave it running? (20)** | Receipts checked in two commands; hard guard/allowlist/leak constraints; attempt cap 2; refusal path rehearsed (`plumbing.ts cheat`); honest limits in §4/§8 (including the Sonar re-flag and follow-up); secrets kept out of git |
+| **Demo (10)** | 2:58 video (hosted separately; link to be added) — ≤3:00, real shift log, real exported Tirion session, receipt checks, honest follow-up, pull-the-plug rehearsals with sources labeled |
 
 ---
 
-## 13. AI tools used
+## 14. AI tools used
 
 - **Tirion 0.3.0** — headless code writer for every test and fix the crew produces; the main coding
   tool of the running system.
@@ -491,6 +518,6 @@ through a credential helper that echoes `$GITHUB_TOKEN` from the process environ
 - **Codex** — added the Sonar finding-status check, report changes, tests and documentation after
   the recorded shift; it is not part of the running system.
 
-## 14. License
+## 15. License
 
 MIT — see [`LICENSE`](LICENSE).

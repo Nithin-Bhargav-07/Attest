@@ -136,7 +136,7 @@ await worker.run(); // returns { runs, dispatched, ... } when the queue is drain
   retries up to 5 times, logging `model_retry`. `src/lib/tirion.ts` does the same around a failed
   step: fresh session id, reset the call's paths, log `tirion_retry`, retry up to 5 times. Daily
   quota wording is never retried.
-- Status: unit-tested in `tests/unit/retry.test.ts` (24 unit tests / 26 total tests pass); no
+- Status: unit-tested in `tests/unit/retry.test.ts` (25 unit tests / 27 total tests pass); no
   rehearsal or real shift has hit a 429 under the new retry code, so live retry events would appear
   as `model_retry` / `tirion_retry` lines in a night log when they occur. The real 2026-12-21 shift
   log has **0** `model_retry` and **0** `tirion_retry` events.
