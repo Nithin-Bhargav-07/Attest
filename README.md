@@ -445,11 +445,11 @@ closed the remaining Sonar finding; the pull-the-plug rehearsal with real Gemini
 PR #5 closed, labeled as a rehearsal); a live run of `node --import tsx tools/plumbing.ts kill`
 with mock model/GitHub on a temporary copy (clearly labeled), showing the SIGKILL, restart, stale
 wait, resumed durable run, one mock PR, `check` 7/7 and `verify`; and reproduce instructions plus
-honest limits.
+what's in the repo (real-run summary, artifacts and links).
 
 There is no GUI screen recorder on this machine: the video is rendered from real captured terminal
-output, log lines, receipts and the real exported Tirion session HTML, with a synthesized
-voice-over, and every scene names its source. Nothing is staged or re-enacted.
+output, log lines, receipts and the real exported Tirion session HTML, with a voice-over, and every
+scene names its source. Nothing is staged or re-enacted.
 
 ---
 
