@@ -67,7 +67,7 @@ checkable:
   with `caffeinate`. No prompts were answered and nobody touched the crew or repo during the shift.
 - **11:21:51 IST:** first Sonar poll found 1 open issue (`AaKSTWoZgDY9FuzkdFj5`); the supervisor
   submitted one Omega durable run.
-- **11:52:35 IST:** PR #6 admitted — under a minute later — with the fix, the frozen test
+- **11:22:35 IST:** PR #6 admitted — under a minute later — with the fix, the frozen test
   [`tests/regression/AaKSTWoZgDY9FuzkdFj5.test.ts`](tests/regression/AaKSTWoZgDY9FuzkdFj5.test.ts)
   and receipt [`.attest/receipts/AaKSTWoZgDY9FuzkdFj5.json`](.attest/receipts/AaKSTWoZgDY9FuzkdFj5.json).
   PR CI passed (`test-and-scan` green, `SonarCloud Code Analysis` green, Sonar PR gate **OK**,
@@ -230,8 +230,8 @@ See [`.attest/receipts/AaKSTWoZgDY9FuzkdFj5.json`](.attest/receipts/AaKSTWoZgDY9
 
 - It cannot weaken the test: the hash is frozen before the fixer starts and re-checked by `verify`
   and `check`; any change under `tests/` is a guard violation.
-- The fixer runs in a fresh Tirion session and only sees test output (bug lane) or issue text, not
-  the test assertions.
+- The fixer runs in a fresh Tirion session and is prompted with test output (bug lane) or issue
+  text (refactor lane). The verifier checks that the frozen test is unchanged.
 - The guard allows changed paths only under `app/` (plus the frozen test and receipt); CI, guard,
   config, scripts and other tests are violations.
 - The guard rejects frozen-test string literals appearing in new source under `app/`; it cannot
@@ -244,9 +244,10 @@ See [`.attest/receipts/AaKSTWoZgDY9FuzkdFj5.json`](.attest/receipts/AaKSTWoZgDY9
 as `unverified` when the PR opens; the morning report queries Sonar on `main` and records
 `fixed`/`open`/`unverified` with a timestamp and status. Only an explicit `FIXED` resolution on the
 original issue counts as fixed; missing results, non-fix resolutions and API errors are unverified.
-This check is an observation, not a merge authorization (configure branch protection separately).
-It does not prove which commit closed the issue. The historical 2026-12-21 run and receipt remain
-unchanged; the check was added afterwards.
+The finding status reflects Sonar's latest available analysis of `main`. GitHub branch protection
+requires `test-and-scan`, which waits for the SonarQube quality gate before merging into `main`.
+The finding status alone cannot establish which commit closed the issue. This check was added
+after the historical 2026-12-21 run and receipt.
 
 **What a receipt does not prove:**
 
