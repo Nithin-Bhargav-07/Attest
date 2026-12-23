@@ -33,35 +33,7 @@ the fact makes `check` fail.
 
 ---
 
-## 1. What the evaluation asks for
-
-### Pass / fail rules
-
-| Rule | Requirement | How Attest meets it |
-|---|---|---|
-| **01** | Solo or team ≤ 4 | Solo build, team "Monolith". |
-| **02** | Code, agents and SonarQube project created during the hackathon | Repo initialised Dec 20, 2026; app, crew, agents and SonarQube Cloud project all built inside the Dec 17–23 window. |
-| **03** | Built with Tirion; agents run on Omega | Every test and fix the crew produces is written by headless Tirion (`src/lib/tirion.ts`, PR #6; post-shift follow-up `b991d94` disclosed in §3). Each issue is an Omega durable run (`@future-agi/omega-core` 1.3.0). |
-| **04** | Public repo, open-source license, README, no secrets committed | Public repo, MIT [`LICENSE`](LICENSE), this README, [`.env.example`](.env.example); secrets stay in `.env` (gitignored) and GitHub Actions; no secrets in git history or `.git/config`. |
-| **05** | `main` passes the event's SonarQube gate; default gate untouched | Default **"Sonar way"** gate never modified; CI runs the scanner with `sonar.qualitygate.wait=true`; `main` gate **OK**, **0 open issues**, CI green. |
-| **06** | Agents run unattended ≥ 6 hours in a row, with a log | Real shift **8.00 h continuous** (`11:21:50` → `19:21:51` IST), no human input. Machine-written append-only [`runs/2026-12-21.log`](runs/2026-12-21.log): **299 lines** (240 `watch` + 48 `collect`). |
-| **07** | Demo ≤ 3 minutes | **2:58** demo covering Tirion, the real run, pull-the-plug recovery and receipt verification; hosted separately (link to be added; MP4 not committed). |
-| **08** | No employer code, data or secrets | Everything written for this project; self-contained sample invoicing domain; no employer code or secrets. |
-| **09** | No faked logs or recycled projects | Real SonarQube finding on real app code, real PR #6, machine-written log/receipt/report; post-shift follow-up `b991d94` disclosed; one-item backlog stated plainly. |
-
-### Scored criteria
-
-| Criterion (points) | What evaluators look for | Where to find it |
-|---|---|---|
-| **Tirion + SonarQube (25)** | Tirion is the main coding tool; SonarQube drives real work and the merge gate; a real app, not a stub | Every crew code-writing step is headless Tirion; SonarQube Cloud supplies the issue queue and enforces the untouched gate in CI; 494-line invoicing app, 27 tests, 94.3% coverage at first scan, 100% new-code coverage on PR #6 (§4.2, §4.3). |
-| **Omega (25)** | Clear agent roles, durable execution, saved progress, recovery, readable observability | `attest-crew` agent hands off through five tools; `DurableRunController` / `DurableRunWorker` / `FileDurableRunStore` (AES-256-GCM); checkpoint resume, attempt-2 artifact reuse, orphan stop, commit unwind; real `kill -9` rehearsals in [`docs/evidence/`](docs/evidence/); 299-line real shift log (§4.4, §6.1). |
-| **Tools together (20)** | SonarQube + Tirion + Omega form one integrated loop, not three separate demos | SonarQube finds + gates → Tirion writes test then fix → Omega orchestrates + persists → deterministic verifier + receipt → `admit()` refuses unproven changes; refusal path rehearsed with `tools/plumbing.ts cheat` (§4, §5). |
-| **Would a real team leave it running? (20)** | Safe, reviewable, trustworthy, honest about what it proves | Two-command receipt audit and re-verification; guard blocks test edits, out-of-scope diffs and literal leaks; attempt cap 2; PRs only (human merges); no secrets in git; honest limits and the Sonar re-flag/follow-up documented in §3 and §5. |
-| **Demo (10)** | ≤ 3 min; shows Tirion, running agents, pull-the-plug (`kill -9` + resume), real evidence | 2:58 video: real Sonar backlog, real shift log, real exported Tirion session replay, receipt checks, real-Gemini `killtest8` rehearsal and live mock-services kill run; every scene names its source (§7). |
-
----
-
-## 2. The problem
+## 1. The problem
 
 SonarQube Cloud reported one real issue on this repository's `main`:
 
@@ -89,7 +61,7 @@ checkable:
 
 ---
 
-## 3. The real run — 2026-12-21
+## 2. The real run — 2026-12-21
 
 - **11:21:50 IST:** shift started with `ATTEST_SHIFT_HOURS=8`, detached with `nohup` and kept awake
   with `caffeinate`. No prompts were answered and nobody touched the crew or repo during the shift.
@@ -128,9 +100,9 @@ the Sonar finding — the follow-up did. Both facts are stated here rather than 
 
 ---
 
-## 4. How it works
+## 3. How it works
 
-### 4.1 One issue, end to end
+### 3.1 One issue, end to end
 
 ```text
 SonarQube open issue
@@ -160,7 +132,7 @@ SonarQube open issue
 `npm run doctor` checks every allowlisted rule key against SonarQube Cloud `/api/rules/show` before
 a night starts, so a bad key fails loudly.
 
-### 4.2 Tirion + SonarQube
+### 3.2 Tirion + SonarQube
 
 **Tirion does all code writing the crew ships.** Every generated test and fix comes from a headless
 `tirion` invocation with a prompt file and a unique session id; `omega.agent.json` does not write
@@ -177,7 +149,7 @@ tirion --prompt @.attest/work/<key>/fix-1.prompt.md --format result-json \
 - After each call the wrapper unwinds any commit Tirion made (`git reset --mixed`, logged
   `tirion_unwind`) so `main` never advances and the receipt sees a normal working-tree patch.
 - The post-shift follow-up `b991d94` was written with the OpenCode coding assistant, outside this
-  unattended crew run, and is disclosed in §3 and §9.
+  unattended crew run, and is disclosed in §2 and §9.
 
 **SonarQube drives both ends of the loop:**
 
@@ -196,7 +168,7 @@ minor-unit currencies, date/ISO handling, discounts, invoice calculation and ren
 = **27 tests**. At the first real scan it had 486 lines, 94.3% coverage, 0% duplication, 395 ncloc
 and the real `typescript:S8786` finding; PR #6's new-code coverage was 100%. No defect was seeded.
 
-### 4.3 Omega: roles, durable runs, recovery
+### 3.3 Omega: roles, durable runs, recovery
 
 - **Role hand-off:** Tirion session A (test author) → guard freezer → Tirion session B (fixer) →
   deterministic verifier → admission gate. Omega orchestrates through five tools in
@@ -225,9 +197,9 @@ and the real `typescript:S8786` finding; PR #6's new-code coverage was 100%. No 
 - **Observability:** every event is one JSONL line in `runs/<night>.log` with timestamp, step and
   outcome; `runs/<night>.report.md` is generated from state, receipts and the live Sonar gate.
 - **Caveat:** the final 8-hour shift itself was not killed mid-issue; recovery is proven by the
-  real-model rehearsals above and the credential-free harness in §6.1.
+  real-model rehearsals above and the credential-free harness in §5.1.
 
-### 4.4 How the tools fit together
+### 3.4 How the tools fit together
 
 | Layer | Tool | Concrete artifact |
 |---|---|---|
@@ -242,7 +214,7 @@ Omega owns durable orchestration and recovery, and the receipt binds them togeth
 
 ---
 
-## 5. Trust the receipt
+## 4. Trust the receipt
 
 A receipt is written by `src/tools.ts`, never by the model. For the real issue it records: issue and
 lane; the claim; the frozen test path and SHA-256; baseline and post-fix results; leak scan (8
@@ -292,9 +264,9 @@ The guard is [`guard/diff_guard.py`](guard/diff_guard.py) (Python stdlib only, ~
 
 ---
 
-## 6. Try it yourself
+## 5. Try it yourself
 
-### 6.1 Pull-the-plug test — credential-free, ~1 minute
+### 5.1 Pull-the-plug test — credential-free, ~1 minute
 
 ```bash
 npx tsx tools/plumbing.ts clean   # reproduce → fix → verify → admit → mock PR → check 7/7 → verify
@@ -305,9 +277,9 @@ npx tsx tools/plumbing.ts cheat   # fixer edits the frozen test → verify fails
 The harness runs in a temporary copy with a scripted model server, fake `tirion`, local bare git
 origin and mock GitHub API. It checks exit codes and recovery evidence, so it needs no credentials.
 Real repo usage is the same process: `ATTEST_SHIFT_HOURS=8 npm run night`; if the supervisor dies,
-restarting it resumes from the durable store (details in §4.3).
+restarting it resumes from the durable store (details in §3.3).
 
-### 6.2 Full setup
+### 5.2 Full setup
 
 Requirements: Node ≥ 22.18 (this build used Node 22.24.0), Python 3.10+, git, `tirion` 0.3.0,
 `omega` 1.3.0.
@@ -353,7 +325,7 @@ process environment at push time (nothing secret in `.git/config`). `.omega/` an
 
 ---
 
-## 7. Demo (2:58)
+## 6. Demo (2:58)
 
 **Demo video (2:58) — hosted separately; link to be added before submission. The MP4 is not
 committed to this repository.**
@@ -369,6 +341,22 @@ labeled); and reproduce commands plus a real-run summary and links.
 There is no GUI screen recorder on this machine: the video is rendered from real captured terminal
 output, log lines, receipts and the real exported Tirion session HTML, with a voice-over. Every
 scene names its source. Nothing is staged or re-enacted.
+
+---
+
+## 7. Hackathon requirements
+
+| Rule | Requirement | Where it is met |
+|---|---|---|
+| 01 | Solo or team ≤ 4 | Solo build, team "Monolith". |
+| 02 | Code, agents and SonarQube project created during the hackathon | Repo initialised Dec 20, 2026; app, crew, agents and SonarQube Cloud project all built inside the Dec 17–23 window. |
+| 03 | Built with Tirion; agents run on Omega | Every crew test and fix is written by headless Tirion (§3.2); each issue is an Omega durable run (§3.3). |
+| 04 | Public repo, open-source license, README, no secrets committed | Public repo, MIT [`LICENSE`](LICENSE), this README, [`.env.example`](.env.example); secrets stay in `.env` (gitignored) and GitHub Actions. |
+| 05 | `main` passes the event's SonarQube gate; default gate untouched | Default **"Sonar way"** gate never modified; CI runs the scanner with `sonar.qualitygate.wait=true`; `main` gate **OK**, **0 open issues**, CI green. |
+| 06 | Agents run unattended ≥ 6 hours in a row, with a log | Real shift **8.00 h continuous** (`11:21:50` → `19:21:51` IST), no human input; machine-written append-only [`runs/2026-12-21.log`](runs/2026-12-21.log) (**299 lines**). |
+| 07 | Demo ≤ 3 minutes | **2:58** demo (§6); hosted separately, link to be added, MP4 not committed. |
+| 08 | No employer code, data or secrets | Everything written for this project; self-contained sample invoicing domain. |
+| 09 | No faked logs or recycled projects | Real SonarQube finding on real app code, real PR #6, machine-written log/receipt/report; post-shift follow-up `b991d94` disclosed in §2; one-item backlog stated plainly. |
 
 ---
 
